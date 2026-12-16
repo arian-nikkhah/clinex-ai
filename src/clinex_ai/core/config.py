@@ -1,0 +1,98 @@
+"""Application settings validated with Pydantic v2."""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _load_dotenv_file(dotenv_path: Path) -> dict[str, str]:
+    """Parse a simple KEY=VALUE `.env` file without requiring external packages."""
+    values: dict[str, str] = {}
+    if not dotenv_path.is_file():
+        return values
+
+    for raw_line in dotenv_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key:
+            values[key] = value
+    return values
+
+
+class Settings(BaseModel):
+    """Validated runtime configuration for Clinex AI."""
+
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+
+    # Application
+    app_name: str = Field(default="Clinex AI")
+    app_env: Literal["development", "staging", "production", "test"] = Field(
+        default="development"
+    )
+    app_debug: bool = Field(default=True)
+    app_version: str = Field(default="0.1.0")
+    api_v1_prefix: str = Field(default="/api/v1")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
+        default="INFO"
+    )
+
+    # Relational Database (Phase 1)
+    db_backend: Literal["postgresql", "mssql"] = Field(default="postgresql")
+    database_url: str = Field(
+        default="postgresql+psycopg://clinex:clinex_dev_password@localhost:5432/clinex_ai"
+    )
+    db_echo: bool = Field(default=False)
+
+    # Vector Database & Embeddings (Phase 2)
+    qdrant_url: str = Field(default="http://localhost:6333")
+    qdrant_api_key: str | None = Field(default=None)
+    qdrant_collection_name: str = Field(default="clinex_doctors")
+    embedding_model_name: str = Field(default="intfloat/multilingual-e5-base")
+
+    # LLM & Agent Layer (Phase 3)
+    llm_provider: Literal["ollama", "openai", "gemini", "custom"] = Field(default="ollama")
+    llm_base_url: str = Field(default="http://localhost:11434")
+    llm_api_key: str | None = Field(default=None)
+    llm_model_name: str = Field(default="qwen2.5:7b")
+
+    @field_validator("api_v1_prefix")
+    @classmethod
+    def _validate_api_prefix(cls, value: str) -> str:
+        if not value.startswith("/"):
+            raise ValueError("api_v1_prefix must start with '/'.")
+        return value.rstrip("/") or "/api/v1"
+
+    @field_validator("qdrant_api_key", "llm_api_key", mode="before")
+    @classmethod
+    def _empty_string_to_none(cls, value: str | None) -> str | None:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        return value
+
+    @classmethod
+    def from_env(cls, dotenv_path: Path | None = None) -> "Settings":
+        """Build validated Settings from `.env` (if present) overlaid with `os.environ`."""
+        file_vars = _load_dotenv_file(dotenv_path or Path(".env"))
+        merged: dict[str, str] = {**file_vars, **dict(os.environ)}
+
+        field_data: dict[str, object] = {}
+        for field_name in cls.model_fields:
+            env_key = field_name.upper()
+            if env_key in merged:
+                field_data[field_name] = merged[env_key]
+        return cls(**field_data)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached application settings."""
+    return Settings.from_env()
