@@ -1,10 +1,76 @@
-"""Database session interface stub prepared for Phase 1, Step 2."""
+"""Database engine, session factory, and schema initialization helpers."""
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from functools import lru_cache
+
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import Session, sessionmaker
+
 from clinex_ai.core.config import get_settings
+from clinex_ai.db.base import Base
 
 
 def get_database_url() -> str:
     """Return the configured relational database connection string."""
     return get_settings().database_url
+
+
+def create_db_engine(
+    database_url: str | None = None,
+    *,
+    echo: bool | None = None,
+) -> Engine:
+    """Create a SQLAlchemy Engine configured for PostgreSQL, SQL Server, or SQLite."""
+    settings = get_settings()
+    url = database_url or settings.database_url
+    use_echo = settings.db_echo if echo is None else echo
+
+    if url.startswith("sqlite"):
+        return create_engine(
+            url,
+            echo=use_echo,
+            connect_args={"check_same_thread": False},
+        )
+
+    return create_engine(
+        url,
+        echo=use_echo,
+        pool_pre_ping=True,
+    )
+
+
+@lru_cache(maxsize=1)
+def get_engine() -> Engine:
+    """Return cached default SQLAlchemy Engine."""
+    return create_db_engine()
+
+
+def get_session_factory(engine: Engine | None = None) -> sessionmaker[Session]:
+    """Build a sessionmaker bound to the provided or default engine."""
+    target_engine = engine or get_engine()
+    return sessionmaker(
+        bind=target_engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+
+
+def get_db() -> Generator[Session, None, None]:
+    """Yield a transactional SQLAlchemy Session for FastAPI dependencies."""
+    session_factory = get_session_factory()
+    db = session_factory()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def init_db(engine: Engine | None = None) -> None:
+    """Create all relational tables and indexes defined on Base.metadata."""
+    import clinex_ai.db.models  # noqa: F401 — ensure all models are registered
+
+    target_engine = engine or get_engine()
+    Base.metadata.create_all(bind=target_engine)
