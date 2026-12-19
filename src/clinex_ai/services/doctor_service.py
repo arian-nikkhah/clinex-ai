@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from sqlalchemy import ColumnElement, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager
 
 from clinex_ai.db.models import Doctor, Specialty
 from clinex_ai.schemas.doctor import DoctorFilterParams, DoctorPublic
@@ -43,10 +43,9 @@ class SQLAlchemyDoctorRepository:
 
     def list_doctors(self, filters: DoctorFilterParams) -> tuple[list[DoctorPublic], int]:
         conditions: list[ColumnElement[bool]] = []
-        base_stmt = select(Doctor)
+        join_specialty = filters.specialty_slug is not None
 
         if filters.specialty_slug is not None:
-            base_stmt = base_stmt.join(Doctor.specialty)
             conditions.append(Specialty.slug == filters.specialty_slug)
 
         if filters.min_rating is not None:
@@ -56,19 +55,42 @@ class SQLAlchemyDoctorRepository:
             conditions.append(Doctor.is_available.is_(True))
 
         if filters.q is not None:
-            pattern = f"%{_escape_like(filters.q)}%"
+            exact_pattern = f"%{_escape_like(filters.q)}%"
+            zwnj_space_query = filters.q.replace("\u200c", " ")
+            space_pattern = f"%{_escape_like(zwnj_space_query)}%"
+            zwnj_compact_query = filters.q.replace("\u200c", "")
+            compact_pattern = f"%{_escape_like(zwnj_compact_query)}%"
+
+            name_norm_space = func.replace(Doctor.full_name, "\u200c", " ")
+            bio_norm_space = func.replace(Doctor.bio, "\u200c", " ")
+            name_norm_compact = func.replace(Doctor.full_name, "\u200c", "")
+            bio_norm_compact = func.replace(Doctor.bio, "\u200c", "")
+
             conditions.append(
                 or_(
-                    Doctor.full_name.ilike(pattern, escape="\\"),
-                    Doctor.bio.ilike(pattern, escape="\\"),
+                    Doctor.full_name.ilike(exact_pattern, escape="\\"),
+                    Doctor.bio.ilike(exact_pattern, escape="\\"),
+                    name_norm_space.ilike(space_pattern, escape="\\"),
+                    bio_norm_space.ilike(space_pattern, escape="\\"),
+                    name_norm_compact.ilike(compact_pattern, escape="\\"),
+                    bio_norm_compact.ilike(compact_pattern, escape="\\"),
                 )
             )
 
+        count_stmt = select(func.count(Doctor.id))
+        if join_specialty:
+            count_stmt = count_stmt.join(Doctor.specialty)
+        if conditions:
+            count_stmt = count_stmt.where(*conditions)
+        total = int(self._db.execute(count_stmt).scalar_one())
+
+        base_stmt = select(Doctor)
+        if join_specialty:
+            base_stmt = base_stmt.join(Doctor.specialty).options(
+                contains_eager(Doctor.specialty)
+            )
         if conditions:
             base_stmt = base_stmt.where(*conditions)
-
-        count_stmt = select(func.count()).select_from(base_stmt.subquery())
-        total = int(self._db.execute(count_stmt).scalar_one())
 
         sort_column_map: dict[str, Any] = {
             "rating": Doctor.rating,
@@ -86,7 +108,9 @@ class SQLAlchemyDoctorRepository:
         if filters.sort_by != "id":
             order_clauses.append(Doctor.id.asc())
 
-        paged_stmt = base_stmt.order_by(*order_clauses).offset(filters.offset).limit(filters.limit)
+        paged_stmt = (
+            base_stmt.order_by(*order_clauses).offset(filters.offset).limit(filters.limit)
+        )
         rows = self._db.execute(paged_stmt).scalars().all()
         return [DoctorPublic.model_validate(row) for row in rows], total
 

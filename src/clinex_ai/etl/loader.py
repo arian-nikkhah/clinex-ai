@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from clinex_ai.db.models import Doctor, Specialty
@@ -80,8 +80,9 @@ def upsert_doctors(
     db: Session,
     doctors: Iterable[DoctorCreate],
     specialty_map: dict[str, Specialty],
-) -> tuple[int, int, int, list[dict[str, object]]]:
+) -> tuple[list[DoctorCreate], int, int, int, list[dict[str, object]]]:
     """Insert or update doctors idempotently by `(source_platform, external_id)`."""
+    accepted: list[DoctorCreate] = []
     inserted = 0
     updated = 0
     unchanged = 0
@@ -103,6 +104,7 @@ def upsert_doctors(
             )
             continue
 
+        accepted.append(item)
         new_bio_hash = compute_bio_hash(item.bio)
         key = (item.source_platform, item.external_id)
         existing = existing_by_key.get(key)
@@ -158,7 +160,7 @@ def upsert_doctors(
         updated += 1
 
     db.flush()
-    return inserted, updated, unchanged, skipped
+    return accepted, inserted, updated, unchanged, skipped
 
 
 def load_specialties_from_json(path: Path) -> list[SpecialtyCreate]:
@@ -178,48 +180,63 @@ def run_etl_from_files(
     normalize_snappdoctor: bool = True,
 ) -> ETLRunReport:
     """Execute end-to-end Extract-Transform-Load idempotently into the relational database."""
-    specialty_map, spec_created, spec_updated = upsert_specialties(db, specialties)
-
     raw_records: list[dict[str, object]] = []
+    pre_rejected: list[dict[str, object]] = []
+
     for file_path in raw_files:
         loaded: Any = json.loads(file_path.read_text(encoding="utf-8"))
         if not isinstance(loaded, list):
             raise ValueError(f"Expected JSON array of doctor records in {file_path}")
         for entry in loaded:
             if not isinstance(entry, dict):
-                raw_records.append({"raw": entry})
+                pre_rejected.append({"record": entry, "error": "Record is not a JSON object."})
                 continue
             if normalize_snappdoctor:
-                raw_records.append(normalize_snappdoctor_record(entry))
+                try:
+                    raw_records.append(normalize_snappdoctor_record(entry))
+                except Exception as exc:  # noqa: BLE001
+                    pre_rejected.append({"record": entry, "error": str(exc)})
             else:
                 raw_records.append(entry)
 
-    valid_doctors, rejected = validate_doctor_batch(raw_records)
-    inserted, updated, unchanged, skipped = upsert_doctors(db, valid_doctors, specialty_map)
-    all_rejected = [*rejected, *skipped]
-    db.commit()
+    valid_doctors, validation_rejected = validate_doctor_batch(raw_records)
 
-    per_specialty: dict[str, int] = {}
-    for doc in db.execute(select(Doctor)).scalars().all():
-        slug = doc.specialty_slug
-        per_specialty[slug] = per_specialty.get(slug, 0) + 1
+    try:
+        specialty_map, spec_created, spec_updated = upsert_specialties(db, specialties)
+        accepted_doctors, inserted, updated, unchanged, skipped = upsert_doctors(
+            db, valid_doctors, specialty_map
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    all_rejected = [*pre_rejected, *validation_rejected, *skipped]
+
+    counts_stmt = (
+        select(Specialty.slug, func.count(Doctor.id))
+        .join(Doctor, Doctor.specialty_id == Specialty.id)
+        .group_by(Specialty.slug)
+        .order_by(Specialty.slug.asc())
+    )
+    per_specialty = {slug: int(cnt) for slug, cnt in db.execute(counts_stmt).all()}
 
     report = ETLRunReport(
         specialties_created=spec_created,
         specialties_updated=spec_updated,
-        doctors_valid=len(valid_doctors) - len(skipped),
+        doctors_valid=len(accepted_doctors),
         doctors_rejected=len(all_rejected),
         doctors_inserted=inserted,
         doctors_updated=updated,
         doctors_unchanged=unchanged,
-        per_specialty_counts=dict(sorted(per_specialty.items())),
+        per_specialty_counts=per_specialty,
     )
 
     if processed_dir is not None:
         processed_dir.mkdir(parents=True, exist_ok=True)
         (processed_dir / "doctors_clean.json").write_text(
             json.dumps(
-                [doc.model_dump() for doc in valid_doctors],
+                [doc.model_dump() for doc in accepted_doctors],
                 ensure_ascii=False,
                 indent=2,
             ),

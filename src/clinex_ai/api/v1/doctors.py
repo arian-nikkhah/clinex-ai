@@ -7,18 +7,23 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from pydantic import ValidationError
 
-from clinex_ai.api.v1.specialties import get_doctor_repository
+from clinex_ai.api.v1.deps import get_doctor_repository
 from clinex_ai.schemas.common import PaginatedResponse
 from clinex_ai.schemas.doctor import DoctorFilterParams, DoctorPublic
 from clinex_ai.services.doctor_service import DoctorRepositoryProtocol
 
 router = APIRouter(prefix="/doctors", tags=["doctors"])
 
+_HTTP_422: int = getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422)
+
 
 def parse_doctor_filters(
     specialty_slug: Annotated[
         str | None,
-        Query(description="Dynamic specialty slug (e.g. neurology, psychiatry, psychology)."),
+        Query(
+            max_length=64,
+            description="Dynamic specialty slug (e.g. neurology, psychiatry, psychology).",
+        ),
     ] = None,
     min_rating: Annotated[
         float | None,
@@ -62,10 +67,11 @@ def parse_doctor_filters(
             offset=offset,
         )
     except ValidationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=exc.errors(include_context=False),
-        ) from exc
+        errors = [
+            {**err, "loc": ("query", *err["loc"])}
+            for err in exc.errors(include_context=False)
+        ]
+        raise HTTPException(status_code=_HTTP_422, detail=errors) from exc
 
 
 @router.get(

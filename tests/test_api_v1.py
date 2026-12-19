@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
 from collections.abc import Generator
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -41,7 +43,10 @@ class TestPhase1ApiEndpoints(unittest.TestCase):
                         source_platform="snappdoctor",
                         full_name="دکتر الف",
                         specialty_id=neuro.id,
-                        bio="متخصص مغز و اعصاب با تمرکز بر میگرن و سردرد تنشی.",
+                        bio=(
+                            "متخصص مغز و اعصاب با تمرکز بر میگرن، ام\u200cاس و "
+                            "سکته\u200cهای مغزی (EMG_NCS)."
+                        ),
                         rating=4.9,
                         review_count=150,
                         is_available=True,
@@ -62,7 +67,7 @@ class TestPhase1ApiEndpoints(unittest.TestCase):
                         source_platform="snappdoctor",
                         full_name="دکتر ج",
                         specialty_id=psych.id,
-                        bio="متخصص روانپزشکی، درمان اختلالات خواب و اضطراب.",
+                        bio="متخصص روانپزشکی، درمان بیش\u200cفعالی و روان\u200cدرمانی اضطراب.",
                         rating=4.6,
                         review_count=90,
                         is_available=True,
@@ -90,13 +95,30 @@ class TestPhase1ApiEndpoints(unittest.TestCase):
         self.assertIn("/api/v1/doctors", paths)
         self.assertIn("/api/v1/doctors/{doctor_id}", paths)
 
+    def test_create_app_uses_injected_settings_database_without_override(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_url = f"sqlite:///{(Path(tmpdir) / 'isolated.db').as_posix()}"
+            eng = create_db_engine(db_url, echo=False)
+            init_db(eng)
+            with get_session_factory(eng)() as db:
+                db.add(Specialty(slug="sleep-medicine", name_fa="طب خواب", name_en="Sleep"))
+                db.commit()
+            eng.dispose()
+
+            isolated_app = create_app(
+                Settings(app_env="test", db_backend="sqlite", database_url=db_url)
+            )
+            with TestClient(isolated_app) as isolated_client:
+                resp = isolated_client.get("/api/v1/specialties")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual([s["slug"] for s in resp.json()], ["sleep-medicine"])
+
     def test_list_specialties_reads_dynamically_from_db(self) -> None:
         resp = self.client.get("/api/v1/specialties")
         self.assertEqual(resp.status_code, 200)
         slugs = [item["slug"] for item in resp.json()]
         self.assertEqual(slugs, ["neurology", "psychiatry", "psychology"])
 
-        # Adding a new specialty dynamically in DB immediately appears in API response
         with self.SessionLocal() as db:
             db.add(Specialty(slug="endocrinology", name_fa="غدد", name_en="Endocrinology"))
             db.commit()
@@ -106,13 +128,24 @@ class TestPhase1ApiEndpoints(unittest.TestCase):
         slugs2 = [item["slug"] for item in resp2.json()]
         self.assertIn("endocrinology", slugs2)
 
-    def test_list_doctors_filtering_sorting_search_and_pagination(self) -> None:
-        # Default sort: rating DESC, review_count DESC, id ASC
+    def test_list_doctors_filtering_sorting_search_zwnj_and_wildcards(self) -> None:
         resp = self.client.get("/api/v1/doctors")
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         self.assertEqual(data["total"], 3)
         self.assertEqual([d["full_name"] for d in data["items"]], ["دکتر الف", "دکتر ب", "دکتر ج"])
+        self.assertEqual(data["items"][0]["external_id"], "n-1")
+        self.assertEqual(data["items"][0]["source_platform"], "snappdoctor")
+
+        # Sort by review_count ASC
+        resp_asc = self.client.get(
+            "/api/v1/doctors", params={"sort_by": "review_count", "sort_order": "asc"}
+        )
+        self.assertEqual(resp_asc.status_code, 200)
+        self.assertEqual(
+            [d["full_name"] for d in resp_asc.json()["items"]],
+            ["دکتر ب", "دکتر ج", "دکتر الف"],
+        )
 
         # Filter by specialty_slug + available_only
         resp_neuro = self.client.get(
@@ -136,15 +169,25 @@ class TestPhase1ApiEndpoints(unittest.TestCase):
         self.assertEqual(len(paged["items"]), 1)
         self.assertEqual(paged["items"][0]["full_name"], "دکتر ب")
 
-        # Keyword search with Persian normalization (Arabic ي -> ی)
-        resp_q = self.client.get("/api/v1/doctors", params={"q": "سردرد تنشي"})
-        self.assertEqual(resp_q.status_code, 200)
-        self.assertEqual(resp_q.json()["total"], 1)
-        self.assertEqual(resp_q.json()["items"][0]["full_name"], "دکتر الف")
+        # ZWNJ-flexible searches (with ZWNJ, space, or glued)
+        for query in ("بیش\u200cفعالی", "بیش فعالی", "بیشفعالی", "روان\u200cدرمانی", "روان درمانی"):
+            r_z = self.client.get("/api/v1/doctors", params={"q": query})
+            self.assertEqual(r_z.status_code, 200)
+            self.assertEqual(r_z.json()["total"], 1, f"Failed for query={query!r}")
 
-        # Invalid specialty_slug returns 422
+        for query in ("ام\u200cاس", "ام اس", "سکته\u200cهای مغزی", "سکته های مغزی"):
+            r_z = self.client.get("/api/v1/doctors", params={"q": query})
+            self.assertEqual(r_z.status_code, 200)
+            self.assertEqual(r_z.json()["total"], 1, f"Failed for query={query!r}")
+
+        # SQL LIKE wildcard escaping
+        self.assertEqual(self.client.get("/api/v1/doctors", params={"q": "%"}).json()["total"], 0)
+        self.assertEqual(self.client.get("/api/v1/doctors", params={"q": "_"}).json()["total"], 1)
+
+        # Invalid specialty_slug returns 422 with query location prefix
         resp_bad = self.client.get("/api/v1/doctors", params={"specialty_slug": "bad slug!"})
         self.assertEqual(resp_bad.status_code, 422)
+        self.assertEqual(resp_bad.json()["detail"][0]["loc"][0], "query")
 
     def test_get_doctor_profile_and_not_found(self) -> None:
         resp_all = self.client.get("/api/v1/doctors")

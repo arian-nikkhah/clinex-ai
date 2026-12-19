@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy import Engine
 
 from clinex_ai.api.v1.router import api_router
 from clinex_ai.core.config import Settings, get_settings
@@ -14,9 +15,14 @@ from clinex_ai.db.session import reset_db_caches
 
 
 @asynccontextmanager
-async def _lifespan(_application: FastAPI) -> AsyncIterator[None]:
+async def _lifespan(application: FastAPI) -> AsyncIterator[None]:
     """Manage application startup and graceful shutdown lifecycle."""
     yield
+    app_engine: Engine | None = getattr(application.state, "db_engine", None)
+    if app_engine is not None:
+        app_engine.dispose()
+        application.state.db_engine = None
+        application.state.session_factory = None
     reset_db_caches()
 
 

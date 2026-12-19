@@ -4,13 +4,31 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from functools import lru_cache
+from pathlib import Path
 
+from fastapi import Request
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from clinex_ai.core.config import get_settings
+from clinex_ai.core.config import Settings, get_settings
 from clinex_ai.db.base import Base
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _resolve_sqlite_url(url: str) -> str:
+    """Resolve relative SQLite file paths against project root when CWD differs."""
+    if not url.startswith("sqlite:///") or ":memory:" in url:
+        return url
+    raw_path = url[len("sqlite:///") :]
+    candidate = Path(raw_path)
+    if candidate.is_absolute():
+        return url
+    if candidate.exists() or candidate.parent.exists():
+        return url
+    root_candidate = (_PROJECT_ROOT / candidate).resolve()
+    return f"sqlite:///{root_candidate.as_posix()}"
 
 
 def get_database_url() -> str:
@@ -29,16 +47,17 @@ def create_db_engine(
     use_echo = echo if echo is not None else settings.db_echo  # type: ignore[union-attr]
 
     if url.startswith("sqlite"):
-        if ":memory:" in url:
+        resolved_url = _resolve_sqlite_url(url)
+        if ":memory:" in resolved_url:
             engine = create_engine(
-                url,
+                resolved_url,
                 echo=use_echo,
                 connect_args={"check_same_thread": False},
                 poolclass=StaticPool,
             )
         else:
             engine = create_engine(
-                url,
+                resolved_url,
                 echo=use_echo,
                 connect_args={"check_same_thread": False},
             )
@@ -110,9 +129,20 @@ def get_db_for_factory(
         db.close()
 
 
-def get_db() -> Generator[Session, None, None]:
-    """FastAPI dependency yielding a transactional SQLAlchemy Session."""
-    yield from get_db_for_factory(get_session_factory())
+def get_db(request: Request) -> Generator[Session, None, None]:
+    """FastAPI dependency yielding a transactional Session scoped to app.state.settings."""
+    state = request.app.state
+    factory: sessionmaker[Session] | None = getattr(state, "session_factory", None)
+    if factory is None:
+        app_settings: Settings | None = getattr(state, "settings", None)
+        if app_settings is not None:
+            engine = create_db_engine(app_settings.database_url, echo=app_settings.db_echo)
+            factory = get_session_factory(engine)
+            state.db_engine = engine
+            state.session_factory = factory
+        else:
+            factory = get_session_factory()
+    yield from get_db_for_factory(factory)
 
 
 def init_db(engine: Engine | None = None) -> None:

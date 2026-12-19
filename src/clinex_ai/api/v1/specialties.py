@@ -5,23 +5,12 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
 
-from clinex_ai.db.session import get_db
+from clinex_ai.api.v1.deps import get_doctor_repository
 from clinex_ai.schemas.specialty import SpecialtyPublic
-from clinex_ai.services.doctor_service import (
-    DoctorRepositoryProtocol,
-    SQLAlchemyDoctorRepository,
-)
+from clinex_ai.services.doctor_service import DoctorRepositoryProtocol
 
 router = APIRouter(prefix="/specialties", tags=["specialties"])
-
-
-def get_doctor_repository(
-    db: Annotated[Session, Depends(get_db)],
-) -> DoctorRepositoryProtocol:
-    """FastAPI dependency providing a database-backed doctor/specialty repository."""
-    return SQLAlchemyDoctorRepository(db)
 
 
 @router.get(

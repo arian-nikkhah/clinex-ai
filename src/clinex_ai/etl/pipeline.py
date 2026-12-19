@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Iterable
 from typing import Any
 
 from clinex_ai.schemas.common import clean_text
 from clinex_ai.schemas.doctor import DoctorCreate
+
+_NON_DIGIT_RE = re.compile(r"[^\d]")
 
 
 def compute_bio_hash(bio: str) -> str:
@@ -16,9 +19,11 @@ def compute_bio_hash(bio: str) -> str:
 
 
 def _parse_rating(value: object) -> float:
-    """Normalize numeric or string ratings (including Persian/Arabic digits) into [0.0, 5.0]."""
+    """Normalize numeric or string ratings (including Persian/Arabic digits) into float."""
     if value is None or value == "":
         return 0.0
+    if isinstance(value, bool):
+        raise ValueError(f"Boolean rating is not valid: {value!r}")
     if isinstance(value, (int, float)):
         return float(value)
     cleaned = clean_text(str(value)).replace(",", ".")
@@ -30,13 +35,70 @@ def _parse_int(value: object) -> int:
     if value is None or value == "":
         return 0
     if isinstance(value, bool):
-        return int(value)
+        raise ValueError(f"Boolean integer count is not valid: {value!r}")
     if isinstance(value, int):
         return value
     if isinstance(value, float):
+        if not value.is_integer():
+            raise ValueError(f"Non-integer float count is not valid: {value!r}")
         return int(value)
     cleaned = clean_text(str(value)).replace(",", "")
     return int(cleaned)
+
+
+def _parse_bool(value: object, *, default: bool = True) -> bool:
+    """Parse boolean or string flags cleanly without turning `'false'` into `True`."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {"true", "1", "yes", "on"}:
+            return True
+        if lowered in {"false", "0", "no", "off", ""}:
+            return False
+    raise ValueError(f"Cannot parse boolean value: {value!r}")
+
+
+def _clean_metadata(raw_metadata: dict[str, Any]) -> dict[str, Any] | None:
+    """Sanitize scraped metadata values (placeholder dashes, formatted counts, HTML headings)."""
+    cleaned: dict[str, Any] = {}
+    for key, val in raw_metadata.items():
+        if val is None:
+            continue
+        if key == "medical_code":
+            code_str = clean_text(str(val))
+            if code_str and code_str not in {"-", "—", "نامشخص"}:
+                cleaned[key] = code_str
+            continue
+        if key == "consultations":
+            digits = _NON_DIGIT_RE.sub("", clean_text(str(val)))
+            if digits:
+                cleaned["consultations"] = int(digits)
+            continue
+        if key == "subspecialties" and isinstance(val, list):
+            items: list[str] = []
+            for entry in val:
+                if not isinstance(entry, str):
+                    continue
+                item = clean_text(entry)
+                if not item or item.endswith(":") or item.endswith("؟"):
+                    continue
+                if item not in items:
+                    items.append(item)
+            if items:
+                cleaned[key] = items
+            continue
+        if isinstance(val, str):
+            text = clean_text(val)
+            if text:
+                cleaned[key] = text
+            continue
+        cleaned[key] = val
+    return cleaned or None
 
 
 def normalize_snappdoctor_record(
@@ -59,8 +121,13 @@ def normalize_snappdoctor_record(
         raw.get("description"),
         raw.get("summary"),
     ]
-    bio_parts = [str(part) for part in bio_candidates if isinstance(part, str) and part.strip()]
-    bio = " ".join(bio_parts) if bio_parts else ""
+    bio_parts: list[str] = []
+    for part in bio_candidates:
+        if isinstance(part, str) and part.strip():
+            stripped = part.strip()
+            if stripped not in bio_parts:
+                bio_parts.append(stripped)
+    bio = " ".join(bio_parts)
 
     raw_metadata = raw.get("metadata_json")
     metadata: dict[str, Any] = dict(raw_metadata) if isinstance(raw_metadata, dict) else {}
@@ -72,6 +139,9 @@ def normalize_snappdoctor_record(
         "subspecialties",
         "services",
         "experience_years",
+        "consultations",
+        "rating_count",
+        "written_review_count",
     ):
         if extra_key in raw and raw[extra_key] not in (None, "", []):
             metadata[extra_key] = raw[extra_key]
@@ -83,10 +153,10 @@ def normalize_snappdoctor_record(
         "bio": bio,
         "rating": _parse_rating(raw.get("rating", raw.get("rate", 0.0))),
         "review_count": _parse_int(raw.get("review_count", raw.get("comment_count", 0))),
-        "is_available": bool(raw.get("is_available", True)),
+        "is_available": _parse_bool(raw.get("is_available"), default=True),
         "source_platform": str(raw.get("source_platform", "snappdoctor")),
         "profile_url": raw.get("profile_url") or raw.get("url"),
-        "metadata_json": metadata or None,
+        "metadata_json": _clean_metadata(metadata),
     }
 
 

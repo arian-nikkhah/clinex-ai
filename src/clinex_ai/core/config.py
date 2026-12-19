@@ -9,6 +9,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
 
 def _strip_inline_comment(raw_value: str) -> str:
     """Remove unquoted inline `#` comments from `.env` values."""
@@ -54,6 +56,14 @@ def _load_dotenv_file(dotenv_path: Path) -> dict[str, str]:
         if key:
             values[key] = value
     return values
+
+
+def _resolve_default_dotenv() -> Path:
+    """Locate `.env` in the current working directory, falling back to project root."""
+    cwd_env = Path(".env")
+    if cwd_env.is_file():
+        return cwd_env
+    return _PROJECT_ROOT / ".env"
 
 
 class Settings(BaseModel):
@@ -122,8 +132,6 @@ class Settings(BaseModel):
             raise ValueError(
                 "database_url scheme must start with 'sqlite' when db_backend='sqlite'."
             )
-        if url_lower.startswith("sqlite"):
-            return self
         if self.db_backend == "postgresql" and not url_lower.startswith("postgresql"):
             raise ValueError(
                 "database_url scheme must start with 'postgresql' when db_backend='postgresql'."
@@ -137,7 +145,8 @@ class Settings(BaseModel):
     @classmethod
     def from_env(cls, dotenv_path: Path | None = None) -> Settings:
         """Build validated Settings from `.env` (if present) overlaid with `os.environ`."""
-        file_vars = _load_dotenv_file(dotenv_path or Path(".env"))
+        resolved_env = dotenv_path if dotenv_path is not None else _resolve_default_dotenv()
+        file_vars = _load_dotenv_file(resolved_env)
         merged: dict[str, str] = {**file_vars, **dict(os.environ)}
 
         field_data: dict[str, object] = {}

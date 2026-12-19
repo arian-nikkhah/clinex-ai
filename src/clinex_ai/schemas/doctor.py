@@ -82,6 +82,8 @@ class DoctorPublic(BaseSchema):
     """Public API schema returned by doctor search and profile endpoints."""
 
     id: int = Field(..., ge=1)
+    external_id: str
+    source_platform: str
     full_name: str
     specialty_slug: str
     specialty_name_fa: str | None = None

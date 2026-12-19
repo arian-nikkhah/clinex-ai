@@ -10,6 +10,15 @@ from pathlib import Path
 from clinex_ai.db.session import create_db_engine, get_session_factory, init_db
 from clinex_ai.etl.loader import load_specialties_from_json, run_etl_from_files
 
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _resolve_path(path: Path) -> Path:
+    if path.is_absolute() or path.exists():
+        return path
+    root_candidate = _PROJECT_ROOT / path
+    return root_candidate if root_candidate.exists() else path
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
@@ -41,13 +50,30 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    specialties = load_specialties_from_json(args.specialties_file)
-    raw_files = sorted(args.raw_dir.glob("*.json"))
-    if not raw_files:
-        print(f"No raw JSON files found in {args.raw_dir}", file=sys.stderr)
+    specialties_file = _resolve_path(args.specialties_file)
+    raw_dir = _resolve_path(args.raw_dir)
+    processed_dir = (
+        args.processed_dir
+        if args.processed_dir.is_absolute() or args.raw_dir.exists()
+        else _PROJECT_ROOT / args.processed_dir
+    )
+
+    try:
+        specialties = load_specialties_from_json(specialties_file)
+    except (OSError, ValueError) as exc:
+        print(f"Failed to load specialties from {specialties_file}: {exc}", file=sys.stderr)
         return 1
 
-    engine = create_db_engine(args.database_url)
+    raw_files = sorted(raw_dir.glob("*.json"))
+    if not raw_files:
+        print(f"No raw JSON files found in {raw_dir}", file=sys.stderr)
+        return 1
+
+    engine = (
+        create_db_engine(args.database_url, echo=False)
+        if args.database_url is not None
+        else create_db_engine()
+    )
     init_db(engine)
     session_factory = get_session_factory(engine)
     try:
@@ -56,8 +82,11 @@ def main(argv: list[str] | None = None) -> int:
                 db,
                 raw_files,
                 specialties,
-                processed_dir=args.processed_dir,
+                processed_dir=processed_dir,
             )
+    except (OSError, ValueError) as exc:
+        print(f"ETL failed: {exc}", file=sys.stderr)
+        return 1
     finally:
         engine.dispose()
 
