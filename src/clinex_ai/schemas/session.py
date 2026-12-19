@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from clinex_ai.schemas.common import BaseSchema, normalize_text
 
@@ -15,6 +15,14 @@ class TriageSessionCreate(BaseSchema):
     """Input payload to start a new intake session."""
 
     initial_complaint: str = Field(..., min_length=3, max_length=2000)
+    external_ref: str | None = Field(default=None, max_length=128)
+
+    @field_validator("initial_complaint", mode="before")
+    @classmethod
+    def _normalize_complaint(cls, value: object) -> object:
+        if isinstance(value, str):
+            return normalize_text(value)
+        return value
 
     def normalized_complaint(self) -> str:
         return normalize_text(self.initial_complaint)
@@ -24,8 +32,10 @@ class TriageSessionPublic(BaseSchema):
     """Public state of a patient intake session."""
 
     session_id: UUID
-    status: Literal["active", "awaiting_confirmation", "completed"] = "active"
+    status: Literal["active", "awaiting_confirmation", "completed", "abandoned"] = "active"
     recommended_specialty_slug: str | None = None
+    red_flag_triggered: bool = False
+    red_flag_severity: Literal["none", "urgent", "emergency"] = "none"
     created_at: datetime
 
 
@@ -37,7 +47,15 @@ class IntakeSummaryDraft(BaseSchema):
     symptom_summary: str = Field(..., min_length=10, max_length=3000)
     clarifying_qa: list[dict[str, str]] = Field(default_factory=list)
     red_flag_noted: bool = False
+    edited_by_patient: bool = False
     patient_approved: bool = False
+
+    @field_validator("chief_complaint", "symptom_summary", mode="before")
+    @classmethod
+    def _normalize_summary_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            return normalize_text(value)
+        return value
 
 
 class IntakeSummaryRecord(IntakeSummaryDraft):

@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-import re
-
 from pydantic import Field, field_validator
 
-from clinex_ai.schemas.common import BaseSchema, normalize_text
-
-_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+from clinex_ai.schemas.common import BaseSchema, normalize_text, validate_slug
 
 
 class SpecialtyCreate(BaseSchema):
@@ -27,15 +23,22 @@ class SpecialtyCreate(BaseSchema):
     @field_validator("slug")
     @classmethod
     def _validate_slug(cls, value: str) -> str:
-        lowered = value.strip().lower()
-        if not _SLUG_RE.match(lowered):
-            raise ValueError("slug must contain only lowercase ASCII letters, digits, and hyphens.")
-        return lowered
+        return validate_slug(value)
 
-    @field_validator("name_fa", "name_en")
+    @field_validator("name_fa", "name_en", mode="before")
     @classmethod
-    def _normalize_names(cls, value: str) -> str:
-        return normalize_text(value)
+    def _normalize_names(cls, value: object) -> object:
+        if isinstance(value, str):
+            return normalize_text(value)
+        return value
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _normalize_description(cls, value: object) -> object:
+        if isinstance(value, str):
+            cleaned = normalize_text(value)
+            return cleaned or None
+        return value
 
 
 class SpecialtyPublic(SpecialtyCreate):

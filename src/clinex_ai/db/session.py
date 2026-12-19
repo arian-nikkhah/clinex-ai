@@ -7,6 +7,7 @@ from functools import lru_cache
 
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from clinex_ai.core.config import get_settings
 from clinex_ai.db.base import Base
@@ -28,11 +29,13 @@ def create_db_engine(
     use_echo = settings.db_echo if echo is None else echo
 
     if url.startswith("sqlite"):
-        return create_engine(
-            url,
-            echo=use_echo,
-            connect_args={"check_same_thread": False},
-        )
+        kwargs: dict[str, object] = {
+            "echo": use_echo,
+            "connect_args": {"check_same_thread": False},
+        }
+        if ":memory:" in url:
+            kwargs["poolclass"] = StaticPool
+        return create_engine(url, **kwargs)
 
     return create_engine(
         url,
@@ -47,11 +50,22 @@ def get_engine() -> Engine:
     return create_db_engine()
 
 
-def get_session_factory(engine: Engine | None = None) -> sessionmaker[Session]:
-    """Build a sessionmaker bound to the provided or default engine."""
-    target_engine = engine or get_engine()
+@lru_cache(maxsize=1)
+def _default_session_factory() -> sessionmaker[Session]:
     return sessionmaker(
-        bind=target_engine,
+        bind=get_engine(),
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+
+
+def get_session_factory(engine: Engine | None = None) -> sessionmaker[Session]:
+    """Build or return a sessionmaker bound to the provided or default engine."""
+    if engine is None:
+        return _default_session_factory()
+    return sessionmaker(
+        bind=engine,
         autocommit=False,
         autoflush=False,
         expire_on_commit=False,
@@ -64,6 +78,9 @@ def get_db() -> Generator[Session, None, None]:
     db = session_factory()
     try:
         yield db
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 

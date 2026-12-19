@@ -23,6 +23,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "(Backend Microservice)."
         ),
     )
+    application.state.settings = active_settings
     application.include_router(api_router, prefix=active_settings.api_v1_prefix)
     return application
 

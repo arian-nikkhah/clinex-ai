@@ -11,26 +11,36 @@ from pydantic import ValidationError
 from clinex_ai.etl.pipeline import validate_doctor_batch
 from clinex_ai.schemas import (
     DoctorCreate,
+    DoctorFilterParams,
     IntakeSummaryRecord,
     RedFlagAlert,
     SafetyDisclaimer,
     SpecialtyCreate,
+    TriageSessionCreate,
+    clean_text,
 )
 
 
 class TestSchemas(unittest.TestCase):
-    def test_specialty_slug_validation(self) -> None:
+    def test_specialty_slug_and_description_normalization(self) -> None:
         specialty = SpecialtyCreate(
             slug="Neurology",
-            name_fa="مغز و اعصاب",
+            name_fa="مغز   و   اعصاب",
             name_en="Neurology",
+            description="   ",
         )
         self.assertEqual(specialty.slug, "neurology")
+        self.assertEqual(specialty.name_fa, "مغز و اعصاب")
+        self.assertIsNone(specialty.description)
 
         with self.assertRaises(ValidationError):
             SpecialtyCreate(slug="invalid slug!", name_fa="تست", name_en="Test")
 
-    def test_doctor_normalization_and_bounds(self) -> None:
+    def test_clean_text_removes_html_diacritics_and_normalizes_persian(self) -> None:
+        raw = "<p>دُكْتُر   آرَش\u200c\u200cمَهدَوي\u200f</p>"
+        self.assertEqual(clean_text(raw), "دکتر آرش\u200cمهدوی")
+
+    def test_doctor_normalization_metadata_and_pre_length_check(self) -> None:
         doctor = DoctorCreate(
             external_id="doc-001",
             full_name="  دكتر   آرش   مهدوي  ",
@@ -39,9 +49,22 @@ class TestSchemas(unittest.TestCase):
             rating=4.8,
             review_count=120,
             is_online=True,
+            profile_url="",
+            metadata_json={"city": "Tehran", "subspecialty": "sleep"},
         )
         self.assertEqual(doctor.full_name, "دکتر آرش مهدوی")
         self.assertEqual(doctor.specialty_slug, "psychiatry")
+        self.assertIsNone(doctor.profile_url)
+        self.assertEqual(doctor.metadata_json, {"city": "Tehran", "subspecialty": "sleep"})
+
+        # Whitespace padding must not bypass min_length=10 after mode="before" normalization
+        with self.assertRaises(ValidationError):
+            DoctorCreate(
+                external_id="doc-pad",
+                full_name="دکتر نمونه",
+                specialty_slug="neurology",
+                bio="س          د",
+            )
 
         with self.assertRaises(ValidationError):
             DoctorCreate(
@@ -52,6 +75,21 @@ class TestSchemas(unittest.TestCase):
                 rating=5.5,
             )
 
+        with self.assertRaises(ValidationError):
+            DoctorCreate(
+                external_id="doc-003",
+                full_name="دکتر نمونه",
+                specialty_slug="bad slug",
+                bio="متن معرفی معتبر برای تست اسلاگ.",
+            )
+
+    def test_doctor_filter_params_empty_slug_and_query_normalization(self) -> None:
+        filters = DoctorFilterParams(specialty_slug="  ", q="  سردرد   تنشي  ")
+        self.assertIsNone(filters.specialty_slug)
+        self.assertEqual(filters.q, "سردرد تنشی")
+        self.assertEqual(filters.sort_by, "rating")
+        self.assertEqual(filters.sort_order, "desc")
+
     def test_etl_batch_deduplicates_and_separates_invalid_rows(self) -> None:
         raw = [
             {
@@ -60,6 +98,7 @@ class TestSchemas(unittest.TestCase):
                 "specialty_slug": "neurology",
                 "bio": "متخصص مغز و اعصاب با تمرکز بر سردردهای تنشی و میگرن.",
                 "rating": 4.7,
+                "metadata_json": {"city": "Tehran"},
             },
             {
                 "external_id": "d-1",
@@ -79,13 +118,16 @@ class TestSchemas(unittest.TestCase):
         self.assertEqual(len(valid), 1)
         self.assertEqual(len(rejected), 2)
 
-    def test_safety_boundaries_and_patient_approval_rule(self) -> None:
+    def test_safety_boundaries_and_session_normalization(self) -> None:
         disclaimer = SafetyDisclaimer()
         self.assertFalse(disclaimer.is_diagnosis)
         self.assertFalse(disclaimer.is_prescription)
 
         alert = RedFlagAlert(triggered=True, severity="emergency", detected_signals=["self_harm"])
         self.assertFalse(alert.blocks_user_flow)
+
+        session_create = TriageSessionCreate(initial_complaint="  سردرد   شديد   عصبي  ")
+        self.assertEqual(session_create.initial_complaint, "سردرد شدید عصبی")
 
         with self.assertRaises(ValidationError):
             IntakeSummaryRecord(

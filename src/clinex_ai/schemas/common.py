@@ -1,4 +1,4 @@
-"""Shared Pydantic v2 base schemas and response envelopes."""
+"""Shared Pydantic v2 base schemas, slug validation, and Persian text normalization."""
 
 from __future__ import annotations
 
@@ -9,13 +9,39 @@ from pydantic import BaseModel, ConfigDict, Field
 
 T = TypeVar("T")
 
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_CONTROL_CHARS_RE = re.compile(r"[\u200b\u200e\u200f\ufeff]")
+_DIACRITICS_RE = re.compile(r"[\u064b-\u065f\u0670\u0640]")
+_MULTI_ZWNJ_RE = re.compile(r"\u200c+")
+_ZWNJ_SPACE_RE = re.compile(r"\s*\u200c\s*")
 _WHITESPACE_RE = re.compile(r"\s+")
+SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 def normalize_text(value: str) -> str:
-    """Normalize Persian/Arabic/Latin whitespace and standardize common Persian characters."""
-    cleaned = value.replace("\u064a", "\u06cc").replace("\u0643", "\u06a9")
+    """Clean and normalize Persian/Arabic/Latin text for consistent storage and matching."""
+    cleaned = _HTML_TAG_RE.sub(" ", value)
+    cleaned = _CONTROL_CHARS_RE.sub("", cleaned)
+    cleaned = _DIACRITICS_RE.sub("", cleaned)
+    cleaned = (
+        cleaned.replace("\u064a", "\u06cc")
+        .replace("\u0643", "\u06a9")
+        .replace("\u0629", "\u0647")
+    )
+    cleaned = _MULTI_ZWNJ_RE.sub("\u200c", cleaned)
+    cleaned = _ZWNJ_SPACE_RE.sub("\u200c", cleaned)
     return _WHITESPACE_RE.sub(" ", cleaned).strip()
+
+
+clean_text = normalize_text
+
+
+def validate_slug(value: str) -> str:
+    """Normalize and validate URL-safe lowercase ASCII slugs."""
+    lowered = value.strip().lower()
+    if not SLUG_RE.match(lowered):
+        raise ValueError("slug must contain only lowercase ASCII letters, digits, and hyphens.")
+    return lowered
 
 
 class BaseSchema(BaseModel):

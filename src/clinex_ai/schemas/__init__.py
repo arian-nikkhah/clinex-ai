@@ -1,6 +1,12 @@
 """Pydantic v2 data contracts and validation standards for Clinex AI."""
 
-from clinex_ai.schemas.common import BaseSchema, HealthResponse, PaginatedResponse
+from clinex_ai.schemas.common import (
+    BaseSchema,
+    HealthResponse,
+    PaginatedResponse,
+    clean_text,
+    normalize_text,
+)
 from clinex_ai.schemas.doctor import (
     DoctorCreate,
     DoctorFilterParams,
@@ -20,6 +26,8 @@ __all__ = [
     "BaseSchema",
     "HealthResponse",
     "PaginatedResponse",
+    "clean_text",
+    "normalize_text",
     "SpecialtyCreate",
     "SpecialtyPublic",
     "DoctorCreate",

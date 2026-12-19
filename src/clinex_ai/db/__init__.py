@@ -1,7 +1,13 @@
 """Relational database access layer (Phase 1, Step 2)."""
 
 from clinex_ai.db.base import Base
-from clinex_ai.db.models import Doctor, IntakeSummary, Specialty, TriageSession
+from clinex_ai.db.models import (
+    Doctor,
+    IntakeSummary,
+    Specialty,
+    TriageMessage,
+    TriageSession,
+)
 from clinex_ai.db.session import (
     create_db_engine,
     get_database_url,
@@ -16,6 +22,7 @@ __all__ = [
     "Specialty",
     "Doctor",
     "TriageSession",
+    "TriageMessage",
     "IntakeSummary",
     "create_db_engine",
     "get_database_url",

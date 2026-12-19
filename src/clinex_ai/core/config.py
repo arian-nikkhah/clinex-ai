@@ -7,11 +7,32 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+def _strip_inline_comment(raw_value: str) -> str:
+    """Remove unquoted inline `#` comments from `.env` values."""
+    in_single = False
+    in_double = False
+    for idx, ch in enumerate(raw_value):
+        if ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "#" and not in_single and not in_double and (idx == 0 or raw_value[idx - 1].isspace()):
+            return raw_value[:idx].rstrip()
+    return raw_value.strip()
+
+
+def _unquote_env_value(value: str) -> str:
+    """Unwrap a single matching pair of outer quotes without stripping inner characters."""
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+        return value[1:-1]
+    return value
 
 
 def _load_dotenv_file(dotenv_path: Path) -> dict[str, str]:
-    """Parse a simple KEY=VALUE `.env` file without requiring external packages."""
+    """Parse a KEY=VALUE `.env` file supporting `export` prefixes and inline comments."""
     values: dict[str, str] = {}
     if not dotenv_path.is_file():
         return values
@@ -20,9 +41,11 @@ def _load_dotenv_file(dotenv_path: Path) -> dict[str, str]:
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
-        key, value = line.split("=", 1)
+        if line.startswith("export "):
+            line = line[len("export ") :].strip()
+        key, raw_value = line.split("=", 1)
         key = key.strip()
-        value = value.strip().strip('"').strip("'")
+        value = _unquote_env_value(_strip_inline_comment(raw_value))
         if key:
             values[key] = value
     return values
@@ -69,7 +92,10 @@ class Settings(BaseModel):
     def _validate_api_prefix(cls, value: str) -> str:
         if not value.startswith("/"):
             raise ValueError("api_v1_prefix must start with '/'.")
-        return value.rstrip("/") or "/api/v1"
+        cleaned = value.rstrip("/")
+        if not cleaned:
+            raise ValueError("api_v1_prefix cannot be empty or '/'.")
+        return cleaned
 
     @field_validator("qdrant_api_key", "llm_api_key", mode="before")
     @classmethod
@@ -77,6 +103,17 @@ class Settings(BaseModel):
         if value is None or (isinstance(value, str) and not value.strip()):
             return None
         return value
+
+    @model_validator(mode="after")
+    def _validate_backend_and_url(self) -> "Settings":
+        url_lower = self.database_url.lower()
+        if url_lower.startswith("sqlite"):
+            return self
+        if self.db_backend == "postgresql" and not url_lower.startswith("postgresql"):
+            raise ValueError("database_url scheme must start with 'postgresql' when db_backend='postgresql'.")
+        if self.db_backend == "mssql" and not url_lower.startswith("mssql"):
+            raise ValueError("database_url scheme must start with 'mssql' when db_backend='mssql'.")
+        return self
 
     @classmethod
     def from_env(cls, dotenv_path: Path | None = None) -> "Settings":
