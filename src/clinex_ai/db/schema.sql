@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS doctors (
     CONSTRAINT pk_doctors PRIMARY KEY (id),
     CONSTRAINT uq_doctors_platform_external_id UNIQUE (source_platform, external_id),
     CONSTRAINT fk_doctors_specialty_id_specialties
-        FOREIGN KEY (specialty_id) REFERENCES specialties (id) ON DELETE RESTRICT,
+        FOREIGN KEY (specialty_id) REFERENCES specialties (id) ON DELETE NO ACTION,
     CONSTRAINT ck_doctors_rating_range
         CHECK (rating >= 0.0 AND rating <= 5.0),
     CONSTRAINT ck_doctors_review_count_non_negative

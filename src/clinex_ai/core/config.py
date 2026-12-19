@@ -25,7 +25,7 @@ def _strip_inline_comment(raw_value: str) -> str:
             and not in_double
             and (idx == 0 or raw_value[idx - 1].isspace())
         ):
-            return raw_value[:idx].rstrip()
+            return raw_value[:idx].strip()
     return raw_value.strip()
 
 

@@ -10,12 +10,14 @@ from fastapi import FastAPI
 from clinex_ai.api.v1.router import api_router
 from clinex_ai.core.config import Settings, get_settings
 from clinex_ai.core.logging import configure_logging
+from clinex_ai.db.session import reset_db_caches
 
 
 @asynccontextmanager
 async def _lifespan(_application: FastAPI) -> AsyncIterator[None]:
     """Manage application startup and graceful shutdown lifecycle."""
     yield
+    reset_db_caches()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

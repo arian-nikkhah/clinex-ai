@@ -37,8 +37,9 @@ class TestSchemas(unittest.TestCase):
             SpecialtyCreate(slug="invalid slug!", name_fa="تست", name_en="Test")
 
     def test_clean_text_removes_html_diacritics_digits_and_normalizes_persian(self) -> None:
-        raw = "<p>دُكْتُر   آرَش\u200c\u200cمَهدَوي\u200f — ۱۵ سال سابقه (٠٩)</p>"
+        raw = "<p>دُكْتُر&nbsp;آرَش&zwnj;\u200cمَهدَوى\u200f — ۱۵ سال سابقه (٠٩)\u200c</p>"
         self.assertEqual(clean_text(raw), "دکتر آرش\u200cمهدوی — 15 سال سابقه (09)")
+        self.assertEqual(clean_text("  \u200c\u200c  "), "")
 
     def test_doctor_normalization_metadata_and_pre_length_check(self) -> None:
         doctor = DoctorCreate(
@@ -102,7 +103,7 @@ class TestSchemas(unittest.TestCase):
             },
             {
                 "external_id": "d-1",
-                "source_platform": "snappdoctor",
+                "source_platform": "SnappDoctor",
                 "full_name": "دکتر تکراری همان پلتفرم",
                 "specialty_slug": "neurology",
                 "bio": "رکورد تکراری با شناسه و پلتفرم یکسان برای تست پاکسازی.",
@@ -135,8 +136,18 @@ class TestSchemas(unittest.TestCase):
         alert = RedFlagAlert(triggered=True, severity="emergency", detected_signals=["self_harm"])
         self.assertFalse(alert.blocks_user_flow)
 
-        session_create = TriageSessionCreate(initial_complaint="  سردرد   شديد   عصبي  ")
+        with self.assertRaises(ValidationError):
+            RedFlagAlert(triggered=True, severity="none")
+
+        with self.assertRaises(ValidationError):
+            RedFlagAlert(triggered=False, severity="emergency")
+
+        session_create = TriageSessionCreate(
+            initial_complaint="  سردرد   شديد   عصبي  ",
+            external_ref="   ",
+        )
         self.assertEqual(session_create.initial_complaint, "سردرد شدید عصبی")
+        self.assertIsNone(session_create.external_ref)
 
         with self.assertRaises(ValidationError):
             IntakeSummaryRecord(

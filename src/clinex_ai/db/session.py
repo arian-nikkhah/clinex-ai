@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -24,23 +24,34 @@ def create_db_engine(
     echo: bool | None = None,
 ) -> Engine:
     """Create a SQLAlchemy Engine configured for PostgreSQL, SQL Server, or SQLite."""
-    settings = get_settings()
-    url = database_url or settings.database_url
-    use_echo = settings.db_echo if echo is None else echo
+    settings = get_settings() if (database_url is None or echo is None) else None
+    url = database_url if database_url is not None else settings.database_url  # type: ignore[union-attr]
+    use_echo = echo if echo is not None else settings.db_echo  # type: ignore[union-attr]
 
     if url.startswith("sqlite"):
         if ":memory:" in url:
-            return create_engine(
+            engine = create_engine(
                 url,
                 echo=use_echo,
                 connect_args={"check_same_thread": False},
                 poolclass=StaticPool,
             )
-        return create_engine(
-            url,
-            echo=use_echo,
-            connect_args={"check_same_thread": False},
-        )
+        else:
+            engine = create_engine(
+                url,
+                echo=use_echo,
+                connect_args={"check_same_thread": False},
+            )
+
+        @event.listens_for(engine, "connect")
+        def _enable_sqlite_foreign_keys(
+            dbapi_connection: object, _connection_record: object
+        ) -> None:
+            cursor = dbapi_connection.cursor()  # type: ignore[attr-defined]
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+        return engine
 
     return create_engine(
         url,
@@ -85,12 +96,11 @@ def get_session_factory(engine: Engine | None = None) -> sessionmaker[Session]:
     )
 
 
-def get_db(
-    session_factory: sessionmaker[Session] | None = None,
+def get_db_for_factory(
+    session_factory: sessionmaker[Session],
 ) -> Generator[Session, None, None]:
-    """Yield a transactional SQLAlchemy Session for FastAPI dependencies."""
-    factory = session_factory or get_session_factory()
-    db = factory()
+    """Yield a transactional SQLAlchemy Session from an explicit sessionmaker."""
+    db = session_factory()
     try:
         yield db
     except Exception:
@@ -98,6 +108,11 @@ def get_db(
         raise
     finally:
         db.close()
+
+
+def get_db() -> Generator[Session, None, None]:
+    """FastAPI dependency yielding a transactional SQLAlchemy Session."""
+    yield from get_db_for_factory(get_session_factory())
 
 
 def init_db(engine: Engine | None = None) -> None:

@@ -35,6 +35,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from clinex_ai.db.base import Base
 
 JSONVariant = JSON().with_variant(JSONB(), "postgresql")
+UnicodeTextVariant = UnicodeText().with_variant(Unicode(None), "mssql")
 
 
 def _utc_now() -> datetime:
@@ -51,7 +52,7 @@ class Specialty(Base):
     slug: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     name_fa: Mapped[str] = mapped_column(Unicode(120), nullable=False)
     name_en: Mapped[str] = mapped_column(Unicode(120), nullable=False)
-    description: Mapped[str | None] = mapped_column(UnicodeText, nullable=True)
+    description: Mapped[str | None] = mapped_column(UnicodeTextVariant, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
     )
@@ -63,8 +64,10 @@ class Specialty(Base):
         server_default=func.now(),
     )
 
-    # Do NOT cascade-delete doctors when deleting a specialty; enforce ON DELETE RESTRICT.
-    doctors: Mapped[list[Doctor]] = relationship(back_populates="specialty")
+    # Delegate delete enforcement directly to DB FK (ON DELETE NO ACTION) without cascading deletes.
+    doctors: Mapped[list[Doctor]] = relationship(
+        back_populates="specialty", passive_deletes="all"
+    )
     triage_sessions: Mapped[list[TriageSession]] = relationship(
         back_populates="recommended_specialty"
     )
@@ -75,7 +78,9 @@ class Doctor(Base):
 
     __tablename__ = "doctors"
     __table_args__ = (
-        UniqueConstraint("source_platform", "external_id", name="platform_external_id"),
+        UniqueConstraint(
+            "source_platform", "external_id", name="uq_doctors_platform_external_id"
+        ),
         CheckConstraint("rating >= 0.0 AND rating <= 5.0", name="rating_range"),
         CheckConstraint("review_count >= 0", name="review_count_non_negative"),
         Index(
@@ -92,11 +97,11 @@ class Doctor(Base):
     full_name: Mapped[str] = mapped_column(Unicode(160), nullable=False)
     specialty_id: Mapped[int] = mapped_column(
         Integer,
-        ForeignKey("specialties.id", ondelete="RESTRICT"),
+        ForeignKey("specialties.id", ondelete="NO ACTION"),
         nullable=False,
         index=True,
     )
-    bio: Mapped[str] = mapped_column(UnicodeText, nullable=False)
+    bio: Mapped[str] = mapped_column(UnicodeTextVariant, nullable=False)
     rating: Mapped[float] = mapped_column(
         Float, nullable=False, default=0.0, server_default=sa.text("0"), index=True
     )
@@ -180,7 +185,7 @@ class TriageSession(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     external_ref: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
-    initial_complaint: Mapped[str] = mapped_column(UnicodeText, nullable=False)
+    initial_complaint: Mapped[str] = mapped_column(UnicodeTextVariant, nullable=False)
     status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
@@ -242,8 +247,13 @@ class TriageSession(Base):
     @property
     def recommended_specialty_slug(self) -> str | None:
         """Expose recommended specialty slug for TriageSessionPublic compatibility."""
-        if "recommended_specialty" in sa_inspect(self).unloaded:
+        if self.recommended_specialty_id is None:
             return None
+        if "recommended_specialty" in sa_inspect(self).unloaded:
+            raise RuntimeError(
+                "TriageSession.recommended_specialty must be eager-loaded before reading "
+                "recommended_specialty_slug."
+            )
         return self.recommended_specialty.slug if self.recommended_specialty is not None else None
 
 
@@ -252,7 +262,7 @@ class TriageMessage(Base):
 
     __tablename__ = "triage_messages"
     __table_args__ = (
-        UniqueConstraint("session_id", "turn_index", name="session_turn"),
+        UniqueConstraint("session_id", "turn_index", name="uq_triage_messages_session_turn"),
         CheckConstraint("turn_index >= 0", name="turn_index_non_negative"),
         CheckConstraint("role IN ('user', 'assistant', 'system')", name="valid_role"),
     )
@@ -266,7 +276,7 @@ class TriageMessage(Base):
     )
     turn_index: Mapped[int] = mapped_column(Integer, nullable=False)
     role: Mapped[str] = mapped_column(String(16), nullable=False)
-    content: Mapped[str] = mapped_column(UnicodeText, nullable=False)
+    content: Mapped[str] = mapped_column(UnicodeTextVariant, nullable=False)
     options_json: Mapped[list[str] | None] = mapped_column(JSONVariant, nullable=True)
     selected_options_json: Mapped[list[str] | None] = mapped_column(JSONVariant, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -304,7 +314,7 @@ class IntakeSummary(Base):
         unique=True,
     )
     chief_complaint: Mapped[str] = mapped_column(Unicode(500), nullable=False)
-    symptom_summary: Mapped[str] = mapped_column(UnicodeText, nullable=False)
+    symptom_summary: Mapped[str] = mapped_column(UnicodeTextVariant, nullable=False)
     clarifying_qa: Mapped[list[dict[str, str | list[str]]]] = mapped_column(
         JSONVariant, nullable=False, default=list, server_default=sa.text("'[]'")
     )

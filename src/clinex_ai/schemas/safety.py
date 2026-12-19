@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from clinex_ai.schemas.common import BaseSchema
 
@@ -31,3 +31,11 @@ class RedFlagAlert(BaseSchema):
     emergency_contact_number: str = Field(default="115")
     guidance_fa: str | None = None
     blocks_user_flow: Literal[False] = False
+
+    @model_validator(mode="after")
+    def _validate_red_flag_consistency(self) -> RedFlagAlert:
+        if not self.triggered and self.severity != "none":
+            raise ValueError("severity must be 'none' when triggered is False.")
+        if self.triggered and self.severity == "none":
+            raise ValueError("severity must be 'urgent' or 'emergency' when triggered is True.")
+        return self

@@ -26,14 +26,16 @@ class TestSettings(unittest.TestCase):
             env_path = Path(tmpdir) / ".env"
             env_path.write_text(
                 (
+                    'APP_NAME = "Clinex AI" # inline comment\n'
                     "APP_ENV=test # inline comment\n"
-                    "export API_V1_PREFIX=/api/v1/\n"
+                    'export API_V1_PREFIX = "/api/v1/" # trailing slash & comment\n'
                     "QDRANT_API_KEY=\n"
                 ),
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {}, clear=True):
                 settings = Settings.from_env(dotenv_path=env_path)
+            self.assertEqual(settings.app_name, "Clinex AI")
             self.assertEqual(settings.app_env, "test")
             self.assertEqual(settings.api_v1_prefix, "/api/v1")
             self.assertIsNone(settings.qdrant_api_key)

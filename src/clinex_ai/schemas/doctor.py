@@ -6,7 +6,12 @@ from typing import Any, Literal
 
 from pydantic import Field, field_validator
 
-from clinex_ai.schemas.common import BaseSchema, normalize_text, validate_slug
+from clinex_ai.schemas.common import (
+    BaseSchema,
+    normalize_text,
+    validate_platform_key,
+    validate_slug,
+)
 
 
 class DoctorCreate(BaseSchema):
@@ -47,6 +52,11 @@ class DoctorCreate(BaseSchema):
     @classmethod
     def _normalize_slug(cls, value: str) -> str:
         return validate_slug(value)
+
+    @field_validator("source_platform")
+    @classmethod
+    def _normalize_source_platform(cls, value: str) -> str:
+        return validate_platform_key(value)
 
     @field_validator("profile_url", mode="before")
     @classmethod

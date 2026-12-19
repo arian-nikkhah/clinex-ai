@@ -24,6 +24,14 @@ class TriageSessionCreate(BaseSchema):
             return normalize_text(value)
         return value
 
+    @field_validator("external_ref", mode="before")
+    @classmethod
+    def _normalize_external_ref(cls, value: object) -> object:
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned or None
+        return value
+
     def normalized_complaint(self) -> str:
         return normalize_text(self.initial_complaint)
 
