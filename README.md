@@ -10,8 +10,9 @@ Clinex AI is a standalone **Backend Microservice / API Plugin** designed to inte
 clinex-ai/
 ├── .env.example              # Environment configuration template
 ├── .gitignore                # Git ignore rules
-├── pyproject.toml            # Packaging, dependencies, Ruff & Pytest config
-├── requirements.txt          # Pip runtime & test dependency list
+├── pyproject.toml            # Packaging, dependencies, Ruff, Mypy & Pytest config
+├── requirements.txt          # Runtime pip dependencies
+├── requirements-dev.txt      # Development, testing & static analysis dependencies
 ├── data/
 │   ├── raw/                  # Raw extracted public doctor profiles (ignored by Git)
 │   └── processed/            # Cleaned & validated ETL outputs (ignored by Git)
@@ -42,15 +43,16 @@ clinex-ai/
     ├── test_config.py        # Settings & `.env` validation tests
     ├── test_schemas.py       # Pydantic v2 validation, normalization & safety tests
     ├── test_db_schema.py     # Relational schema, constraint, index & ORM tests
-    └── test_health.py        # FastAPI health endpoint tests
+    └── test_health.py        # FastAPI HTTP health endpoint tests
 ```
 
 ## Quick Start (Local Development)
 
 ```bash
 # 1. Create and activate a virtual environment
-python3 -m venv .venv
-source .venv/bin/activate
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# Linux/macOS: source .venv/bin/activate
 
 # 2. Install dependencies in editable mode
 pip install -e ".[dev]"
@@ -58,8 +60,10 @@ pip install -e ".[dev]"
 # 3. Configure local environment variables
 cp .env.example .env
 
-# 4. Run tests
+# 4. Run tests and static checks
 pytest -v
+ruff check src tests
+mypy src tests
 
 # 5. Start the FastAPI server
 uvicorn clinex_ai.main:app --reload

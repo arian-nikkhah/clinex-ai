@@ -29,13 +29,18 @@ def create_db_engine(
     use_echo = settings.db_echo if echo is None else echo
 
     if url.startswith("sqlite"):
-        kwargs: dict[str, object] = {
-            "echo": use_echo,
-            "connect_args": {"check_same_thread": False},
-        }
         if ":memory:" in url:
-            kwargs["poolclass"] = StaticPool
-        return create_engine(url, **kwargs)
+            return create_engine(
+                url,
+                echo=use_echo,
+                connect_args={"check_same_thread": False},
+                poolclass=StaticPool,
+            )
+        return create_engine(
+            url,
+            echo=use_echo,
+            connect_args={"check_same_thread": False},
+        )
 
     return create_engine(
         url,
@@ -60,6 +65,14 @@ def _default_session_factory() -> sessionmaker[Session]:
     )
 
 
+def reset_db_caches() -> None:
+    """Clear cached default engine and session factory (useful in tests or config reloads)."""
+    if get_engine.cache_info().currsize:
+        get_engine().dispose()
+    _default_session_factory.cache_clear()
+    get_engine.cache_clear()
+
+
 def get_session_factory(engine: Engine | None = None) -> sessionmaker[Session]:
     """Build or return a sessionmaker bound to the provided or default engine."""
     if engine is None:
@@ -72,10 +85,12 @@ def get_session_factory(engine: Engine | None = None) -> sessionmaker[Session]:
     )
 
 
-def get_db() -> Generator[Session, None, None]:
+def get_db(
+    session_factory: sessionmaker[Session] | None = None,
+) -> Generator[Session, None, None]:
     """Yield a transactional SQLAlchemy Session for FastAPI dependencies."""
-    session_factory = get_session_factory()
-    db = session_factory()
+    factory = session_factory or get_session_factory()
+    db = factory()
     try:
         yield db
     except Exception:

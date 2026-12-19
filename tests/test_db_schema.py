@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import event, inspect
 from sqlalchemy.dialects import mssql, postgresql, sqlite
@@ -18,6 +18,7 @@ from clinex_ai.db import (
     TriageMessage,
     TriageSession,
     create_db_engine,
+    get_db,
     get_session_factory,
     init_db,
 )
@@ -29,8 +30,8 @@ class TestRelationalSchema(unittest.TestCase):
         self.engine = create_db_engine("sqlite:///:memory:")
 
         @event.listens_for(self.engine, "connect")
-        def _enable_sqlite_fks(dbapi_connection, _connection_record) -> None:
-            cursor = dbapi_connection.cursor()
+        def _enable_sqlite_fks(dbapi_connection: object, _connection_record: object) -> None:
+            cursor = dbapi_connection.cursor()  # type: ignore[attr-defined]
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.close()
 
@@ -68,7 +69,18 @@ class TestRelationalSchema(unittest.TestCase):
                 ddl = str(CreateTable(table).compile(dialect=dialect))
                 self.assertTrue(ddl)
 
-    def test_static_pool_shares_in_memory_db_across_sessions(self) -> None:
+    def test_static_pool_and_get_db_rollback_on_error(self) -> None:
+        gen = get_db(self.SessionLocal)
+        db = next(gen)
+        db.add(Specialty(slug="neurology", name_fa="مغز و اعصاب", name_en="Neurology"))
+        db.flush()
+        with self.assertRaises(RuntimeError):
+            gen.throw(RuntimeError("simulated request failure"))
+
+        # Uncommitted insert must have been rolled back cleanly
+        with self.SessionLocal() as verify_db:
+            self.assertEqual(verify_db.query(Specialty).count(), 0)
+
         with self.SessionLocal() as db1:
             db1.add(Specialty(slug="neurology", name_fa="مغز و اعصاب", name_en="Neurology"))
             db1.commit()
@@ -104,7 +116,6 @@ class TestRelationalSchema(unittest.TestCase):
             doctor_id = doctor.id
             specialty_id = neuro.id
 
-        # Query in a fresh session and close it before validating Pydantic output
         with self.SessionLocal() as db:
             loaded_doctor = db.get(Doctor, doctor_id)
             self.assertIsNotNone(loaded_doctor)
@@ -114,7 +125,6 @@ class TestRelationalSchema(unittest.TestCase):
         self.assertEqual(public.specialty_name_fa, "مغز و اعصاب")
         self.assertEqual(public.rating, 4.9)
 
-        # Deleting a Specialty that still has doctors must raise IntegrityError even if loaded
         with self.SessionLocal() as db:
             loaded_specialty = db.get(Specialty, specialty_id)
             assert loaded_specialty is not None
@@ -124,19 +134,19 @@ class TestRelationalSchema(unittest.TestCase):
                 db.commit()
             db.rollback()
 
-    def test_doctor_rating_platform_uniqueness_and_fk_constraints(self) -> None:
+    def test_doctor_rating_review_count_platform_uniqueness_and_fk_constraints(self) -> None:
         with self.SessionLocal() as db:
             psych = Specialty(slug="psychiatry", name_fa="روانپزشکی", name_en="Psychiatry")
             db.add(psych)
-            db.flush()
+            db.commit()
+            psych_id = psych.id
 
-            # Same external_id allowed across distinct platforms
             db.add(
                 Doctor(
                     external_id="100",
                     source_platform="snappdoctor",
                     full_name="دکتر اول",
-                    specialty_id=psych.id,
+                    specialty_id=psych_id,
                     bio="متن معرفی معتبر برای پلتفرم اول.",
                     rating=4.5,
                 )
@@ -146,20 +156,19 @@ class TestRelationalSchema(unittest.TestCase):
                     external_id="100",
                     source_platform="paziresh24",
                     full_name="دکتر دوم",
-                    specialty_id=psych.id,
+                    specialty_id=psych_id,
                     bio="متن معرفی معتبر برای پلتفرم دوم.",
                     rating=4.6,
                 )
             )
             db.commit()
 
-            # Duplicate (source_platform, external_id) must fail
             db.add(
                 Doctor(
                     external_id="100",
                     source_platform="snappdoctor",
                     full_name="دکتر تکراری",
-                    specialty_id=psych.id,
+                    specialty_id=psych_id,
                     bio="متن معرفی تکراری برای تست قید یکتایی.",
                     rating=4.0,
                 )
@@ -172,9 +181,23 @@ class TestRelationalSchema(unittest.TestCase):
                 Doctor(
                     external_id="bad-1",
                     full_name="دکتر تست",
-                    specialty_id=psych.id,
+                    specialty_id=psych_id,
                     bio="متن معرفی نمونه برای بررسی محدودیت امتیاز.",
                     rating=5.5,
+                )
+            )
+            with self.assertRaises(IntegrityError):
+                db.commit()
+            db.rollback()
+
+            db.add(
+                Doctor(
+                    external_id="bad-reviews",
+                    full_name="دکتر نظرات منفی",
+                    specialty_id=psych_id,
+                    bio="متن معرفی نمونه برای بررسی تعداد نظرات منفی.",
+                    rating=4.0,
+                    review_count=-1,
                 )
             )
             with self.assertRaises(IntegrityError):
@@ -193,23 +216,27 @@ class TestRelationalSchema(unittest.TestCase):
             with self.assertRaises(IntegrityError):
                 db.commit()
 
-    def test_triage_session_messages_red_flag_and_summary_constraints(self) -> None:
+    def test_triage_session_messages_red_flag_set_null_and_summary_constraints(self) -> None:
         with self.SessionLocal() as db:
             psych = Specialty(slug="psychology", name_fa="روانشناسی", name_en="Psychology")
             db.add(psych)
             db.commit()
             psych_id = psych.id
 
-            # Red-flag consistency check constraint must reject mismatch
-            bad_session = TriageSession(
-                initial_complaint="احساس ناامیدی شدید",
-                red_flag_triggered=True,
-                red_flag_severity="none",
-            )
-            db.add(bad_session)
-            with self.assertRaises(IntegrityError):
-                db.commit()
-            db.rollback()
+            for invalid_kwargs in (
+                {"red_flag_triggered": True, "red_flag_severity": "none"},
+                {"status": "unknown_status"},
+                {"red_flag_severity": "critical"},
+            ):
+                db.add(
+                    TriageSession(
+                        initial_complaint="احساس ناامیدی شدید",
+                        **invalid_kwargs,  # type: ignore[arg-type]
+                    )
+                )
+                with self.assertRaises(IntegrityError):
+                    db.commit()
+                db.rollback()
 
             session = TriageSession(
                 initial_complaint="سردرد شدید و اضطراب",
@@ -219,14 +246,15 @@ class TestRelationalSchema(unittest.TestCase):
             db.add(session)
             db.flush()
 
-            invalid_summary = IntakeSummary(
-                session_id=session.id,
-                chief_complaint="سردرد شدید",
-                symptom_summary="بیمار از سردرد ضربان‌دار و اضطراب شکایت دارد.",
-                patient_approved=True,
-                approved_at=None,
+            db.add(
+                IntakeSummary(
+                    session_id=session.id,
+                    chief_complaint="سردرد شدید",
+                    symptom_summary="بیمار از سردرد ضربان‌دار و اضطراب شکایت دارد.",
+                    patient_approved=True,
+                    approved_at=None,
+                )
             )
-            db.add(invalid_summary)
             with self.assertRaises(IntegrityError):
                 db.commit()
             db.rollback()
@@ -248,26 +276,50 @@ class TestRelationalSchema(unittest.TestCase):
                     turn_index=0,
                     role="assistant",
                     content="علائم شما بیشتر از چه زمانی شروع شده است؟",
-                    options_json=["کمتر از ۱ هفته", "بیش از ۱ ماه"],
-                    selected_options_json=["کمتر از ۱ هفته"],
+                    options_json=["کمتر از 1 هفته", "بیش از 1 ماه"],
+                    selected_options_json=["کمتر از 1 هفته"],
                 )
             )
-
-            valid_summary = IntakeSummary(
-                session_id=session.id,
-                chief_complaint="سردرد شدید",
-                symptom_summary="بیمار از سردرد ضربان‌دار و اضطراب شکایت دارد.",
-                clarifying_qa=[{"q": "مدت علائم؟", "a": "۲ روز"}],
-                red_flag_noted=True,
-                edited_by_patient=True,
-                patient_approved=True,
-                approved_at=datetime.now(timezone.utc),
+            db.add(
+                IntakeSummary(
+                    session_id=session.id,
+                    chief_complaint="سردرد شدید",
+                    symptom_summary="بیمار از سردرد ضربان‌دار و اضطراب شکایت دارد.",
+                    clarifying_qa=[{"q": "مدت علائم؟", "a": ["کمتر از 1 هفته"]}],
+                    red_flag_noted=True,
+                    edited_by_patient=True,
+                    patient_approved=True,
+                    approved_at=datetime.now(UTC),
+                )
             )
-            db.add(valid_summary)
             db.commit()
             session_id = session.id
 
-        # Verify detached Pydantic serialization for TriageSessionPublic and IntakeSummaryRecord
+            # Duplicate (session_id, turn_index) and invalid role must fail
+            db.add(
+                TriageMessage(
+                    session_id=session_id,
+                    turn_index=0,
+                    role="user",
+                    content="تکراری",
+                )
+            )
+            with self.assertRaises(IntegrityError):
+                db.commit()
+            db.rollback()
+
+            db.add(
+                TriageMessage(
+                    session_id=session_id,
+                    turn_index=1,
+                    role="doctor",
+                    content="نقش نامعتبر",
+                )
+            )
+            with self.assertRaises(IntegrityError):
+                db.commit()
+            db.rollback()
+
         with self.SessionLocal() as db:
             loaded_session = db.get(TriageSession, session_id)
             assert loaded_session is not None
@@ -284,11 +336,20 @@ class TestRelationalSchema(unittest.TestCase):
         self.assertTrue(summary_record.patient_approved)
         self.assertTrue(summary_record.edited_by_patient)
 
-        # Cascade delete removes messages and summary when session is deleted
+        # Deleting Specialty with no doctors sets recommended_specialty_id to NULL
         with self.SessionLocal() as db:
-            s_to_del = db.get(TriageSession, session_id)
-            assert s_to_del is not None
-            db.delete(s_to_del)
+            spec = db.get(Specialty, psych_id)
+            assert spec is not None
+            db.delete(spec)
+            db.commit()
+
+        with self.SessionLocal() as db:
+            updated_session = db.get(TriageSession, session_id)
+            assert updated_session is not None
+            self.assertIsNone(updated_session.recommended_specialty_id)
+
+            # Cascade delete removes messages and summary when session is deleted
+            db.delete(updated_session)
             db.commit()
             self.assertEqual(db.query(TriageMessage).count(), 0)
             self.assertEqual(db.query(IntakeSummary).count(), 0)

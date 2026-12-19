@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from clinex_ai.api.v1.router import api_router
 from clinex_ai.core.config import Settings, get_settings
 from clinex_ai.core.logging import configure_logging
+
+
+@asynccontextmanager
+async def _lifespan(_application: FastAPI) -> AsyncIterator[None]:
+    """Manage application startup and graceful shutdown lifecycle."""
+    yield
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -22,6 +31,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "Neuro-Psych Triage, Doctor Matching, and Pre-Visit Intake Copilot "
             "(Backend Microservice)."
         ),
+        lifespan=_lifespan,
     )
     application.state.settings = active_settings
     application.include_router(api_router, prefix=active_settings.api_v1_prefix)

@@ -45,7 +45,7 @@ class IntakeSummaryDraft(BaseSchema):
     session_id: UUID
     chief_complaint: str = Field(..., min_length=3, max_length=500)
     symptom_summary: str = Field(..., min_length=10, max_length=3000)
-    clarifying_qa: list[dict[str, str]] = Field(default_factory=list)
+    clarifying_qa: list[dict[str, str | list[str]]] = Field(default_factory=list)
     red_flag_noted: bool = False
     edited_by_patient: bool = False
     patient_approved: bool = False
@@ -57,6 +57,30 @@ class IntakeSummaryDraft(BaseSchema):
             return normalize_text(value)
         return value
 
+    @field_validator("clarifying_qa", mode="before")
+    @classmethod
+    def _normalize_clarifying_qa(cls, value: object) -> object:
+        if not isinstance(value, list):
+            return value
+        normalized_items: list[object] = []
+        for item in value:
+            if not isinstance(item, dict):
+                normalized_items.append(item)
+                continue
+            cleaned_entry: dict[object, object] = {}
+            for k, v in item.items():
+                key = normalize_text(k) if isinstance(k, str) else k
+                if isinstance(v, str):
+                    cleaned_entry[key] = normalize_text(v)
+                elif isinstance(v, list):
+                    cleaned_entry[key] = [
+                        normalize_text(opt) if isinstance(opt, str) else opt for opt in v
+                    ]
+                else:
+                    cleaned_entry[key] = v
+            normalized_items.append(cleaned_entry)
+        return normalized_items
+
 
 class IntakeSummaryRecord(IntakeSummaryDraft):
     """Persisted summary that can only be finalized once approved by the patient."""
@@ -64,7 +88,7 @@ class IntakeSummaryRecord(IntakeSummaryDraft):
     approved_at: datetime | None = None
 
     @model_validator(mode="after")
-    def _validate_approval_consistency(self) -> "IntakeSummaryRecord":
+    def _validate_approval_consistency(self) -> IntakeSummaryRecord:
         if self.patient_approved and self.approved_at is None:
             raise ValueError("approved_at is required when patient_approved is True.")
         if not self.patient_approved and self.approved_at is not None:

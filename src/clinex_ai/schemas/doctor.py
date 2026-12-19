@@ -16,7 +16,9 @@ class DoctorCreate(BaseSchema):
         ...,
         min_length=1,
         max_length=128,
-        description="Unique identifier from the source consultation platform for idempotent upserts.",
+        description=(
+            "Unique identifier from the source consultation platform for idempotent upserts."
+        ),
     )
     full_name: str = Field(..., min_length=2, max_length=160)
     specialty_slug: str = Field(..., min_length=2, max_length=64)

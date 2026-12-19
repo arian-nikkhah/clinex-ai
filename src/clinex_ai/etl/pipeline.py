@@ -7,11 +7,13 @@ from collections.abc import Iterable
 from clinex_ai.schemas.doctor import DoctorCreate
 
 
-def validate_doctor_batch(raw_records: Iterable[dict[str, object]]) -> tuple[list[DoctorCreate], list[dict[str, object]]]:
+def validate_doctor_batch(
+    raw_records: Iterable[dict[str, object]],
+) -> tuple[list[DoctorCreate], list[dict[str, object]]]:
     """Validate raw doctor payloads against DoctorCreate, separating valid and rejected rows."""
     valid: list[DoctorCreate] = []
     rejected: list[dict[str, object]] = []
-    seen_external_ids: set[str] = set()
+    seen_keys: set[tuple[str, str]] = set()
 
     for record in raw_records:
         try:
@@ -20,11 +22,20 @@ def validate_doctor_batch(raw_records: Iterable[dict[str, object]]) -> tuple[lis
             rejected.append({"record": record, "error": str(exc)})
             continue
 
-        if doctor.external_id in seen_external_ids:
-            rejected.append({"record": record, "error": f"Duplicate external_id: {doctor.external_id}"})
+        dedup_key = (doctor.source_platform, doctor.external_id)
+        if dedup_key in seen_keys:
+            rejected.append(
+                {
+                    "record": record,
+                    "error": (
+                        f"Duplicate (source_platform, external_id): "
+                        f"({doctor.source_platform}, {doctor.external_id})"
+                    ),
+                }
+            )
             continue
 
-        seen_external_ids.add(doctor.external_id)
+        seen_keys.add(dedup_key)
         valid.append(doctor)
 
     return valid, rejected

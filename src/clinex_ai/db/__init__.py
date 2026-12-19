@@ -15,6 +15,7 @@ from clinex_ai.db.session import (
     get_engine,
     get_session_factory,
     init_db,
+    reset_db_caches,
 )
 
 __all__ = [
@@ -30,4 +31,5 @@ __all__ = [
     "get_session_factory",
     "get_db",
     "init_db",
+    "reset_db_caches",
 ]

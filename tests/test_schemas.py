@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -36,9 +36,9 @@ class TestSchemas(unittest.TestCase):
         with self.assertRaises(ValidationError):
             SpecialtyCreate(slug="invalid slug!", name_fa="تست", name_en="Test")
 
-    def test_clean_text_removes_html_diacritics_and_normalizes_persian(self) -> None:
-        raw = "<p>دُكْتُر   آرَش\u200c\u200cمَهدَوي\u200f</p>"
-        self.assertEqual(clean_text(raw), "دکتر آرش\u200cمهدوی")
+    def test_clean_text_removes_html_diacritics_digits_and_normalizes_persian(self) -> None:
+        raw = "<p>دُكْتُر   آرَش\u200c\u200cمَهدَوي\u200f — ۱۵ سال سابقه (٠٩)</p>"
+        self.assertEqual(clean_text(raw), "دکتر آرش\u200cمهدوی — 15 سال سابقه (09)")
 
     def test_doctor_normalization_metadata_and_pre_length_check(self) -> None:
         doctor = DoctorCreate(
@@ -57,7 +57,6 @@ class TestSchemas(unittest.TestCase):
         self.assertIsNone(doctor.profile_url)
         self.assertEqual(doctor.metadata_json, {"city": "Tehran", "subspecialty": "sleep"})
 
-        # Whitespace padding must not bypass min_length=10 after mode="before" normalization
         with self.assertRaises(ValidationError):
             DoctorCreate(
                 external_id="doc-pad",
@@ -90,10 +89,11 @@ class TestSchemas(unittest.TestCase):
         self.assertEqual(filters.sort_by, "rating")
         self.assertEqual(filters.sort_order, "desc")
 
-    def test_etl_batch_deduplicates_and_separates_invalid_rows(self) -> None:
-        raw = [
+    def test_etl_batch_deduplicates_per_platform_and_separates_invalid_rows(self) -> None:
+        raw: list[dict[str, object]] = [
             {
                 "external_id": "d-1",
+                "source_platform": "snappdoctor",
                 "full_name": "دکتر اول",
                 "specialty_slug": "neurology",
                 "bio": "متخصص مغز و اعصاب با تمرکز بر سردردهای تنشی و میگرن.",
@@ -102,10 +102,19 @@ class TestSchemas(unittest.TestCase):
             },
             {
                 "external_id": "d-1",
-                "full_name": "دکتر تکراری",
+                "source_platform": "snappdoctor",
+                "full_name": "دکتر تکراری همان پلتفرم",
                 "specialty_slug": "neurology",
-                "bio": "رکورد تکراری با شناسه یکسان برای تست پاکسازی.",
+                "bio": "رکورد تکراری با شناسه و پلتفرم یکسان برای تست پاکسازی.",
                 "rating": 4.2,
+            },
+            {
+                "external_id": "d-1",
+                "source_platform": "paziresh24",
+                "full_name": "دکتر پلتفرم دوم",
+                "specialty_slug": "neurology",
+                "bio": "شناسه عددی یکسان اما روی پلتفرم متفاوت باید مجاز باشد.",
+                "rating": 4.5,
             },
             {
                 "external_id": "d-2",
@@ -115,7 +124,7 @@ class TestSchemas(unittest.TestCase):
             },
         ]
         valid, rejected = validate_doctor_batch(raw)
-        self.assertEqual(len(valid), 1)
+        self.assertEqual(len(valid), 2)
         self.assertEqual(len(rejected), 2)
 
     def test_safety_boundaries_and_session_normalization(self) -> None:
@@ -142,10 +151,15 @@ class TestSchemas(unittest.TestCase):
             session_id=uuid4(),
             chief_complaint="سردرد مداوم",
             symptom_summary="بیمار از سردرد تنشی دوطرفه و اختلال خواب شکایت دارد.",
+            clarifying_qa=[{"q": "  علائم همراه؟  ", "a": ["  تهوع  ", "  سرگيجه  "]}],
             patient_approved=True,
-            approved_at=datetime.now(timezone.utc),
+            approved_at=datetime.now(UTC),
         )
         self.assertTrue(approved.patient_approved)
+        self.assertEqual(
+            approved.clarifying_qa,
+            [{"q": "علائم همراه؟", "a": ["تهوع", "سرگیجه"]}],
+        )
 
 
 if __name__ == "__main__":

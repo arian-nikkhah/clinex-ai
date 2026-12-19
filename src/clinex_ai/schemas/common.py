@@ -15,6 +15,7 @@ _DIACRITICS_RE = re.compile(r"[\u064b-\u065f\u0670\u0640]")
 _MULTI_ZWNJ_RE = re.compile(r"\u200c+")
 _ZWNJ_SPACE_RE = re.compile(r"\s*\u200c\s*")
 _WHITESPACE_RE = re.compile(r"\s+")
+_DIGIT_TRANSLATION = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
@@ -27,6 +28,7 @@ def normalize_text(value: str) -> str:
         cleaned.replace("\u064a", "\u06cc")
         .replace("\u0643", "\u06a9")
         .replace("\u0629", "\u0647")
+        .translate(_DIGIT_TRANSLATION)
     )
     cleaned = _MULTI_ZWNJ_RE.sub("\u200c", cleaned)
     cleaned = _ZWNJ_SPACE_RE.sub("\u200c", cleaned)

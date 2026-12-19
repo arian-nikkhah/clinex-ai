@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -23,9 +23,11 @@ from sqlalchemy import (
     Uuid,
     false,
     func,
-    inspect as sa_inspect,
     or_,
     true,
+)
+from sqlalchemy import (
+    inspect as sa_inspect,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -37,7 +39,7 @@ JSONVariant = JSON().with_variant(JSONB(), "postgresql")
 
 def _utc_now() -> datetime:
     """Return timezone-aware UTC timestamp."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Specialty(Base):
@@ -81,7 +83,7 @@ class Doctor(Base):
             "specialty_id",
             "is_available",
             "is_online",
-            "rating",
+            sa.desc("rating"),
         ),
     )
 
@@ -133,9 +135,11 @@ class Doctor(Base):
 
     @property
     def specialty_slug(self) -> str:
-        """Return related specialty slug safely without triggering unexpected detached lazy-loads."""
+        """Return related specialty slug safely without triggering detached lazy-loads."""
         if "specialty" in sa_inspect(self).unloaded:
-            raise RuntimeError("Doctor.specialty must be eager-loaded before reading specialty_slug.")
+            raise RuntimeError(
+                "Doctor.specialty must be eager-loaded before reading specialty_slug."
+            )
         return self.specialty.slug
 
     @property
@@ -197,7 +201,7 @@ class TriageSession(Base):
         String(16), nullable=False, default="none", server_default=sa.text("'none'")
     )
     detected_signals: Mapped[list[str]] = mapped_column(
-        JSONVariant, nullable=False, default=list
+        JSONVariant, nullable=False, default=list, server_default=sa.text("'[]'")
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -301,8 +305,8 @@ class IntakeSummary(Base):
     )
     chief_complaint: Mapped[str] = mapped_column(Unicode(500), nullable=False)
     symptom_summary: Mapped[str] = mapped_column(UnicodeText, nullable=False)
-    clarifying_qa: Mapped[list[dict[str, str]]] = mapped_column(
-        JSONVariant, nullable=False, default=list
+    clarifying_qa: Mapped[list[dict[str, str | list[str]]]] = mapped_column(
+        JSONVariant, nullable=False, default=list, server_default=sa.text("'[]'")
     )
     red_flag_noted: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()

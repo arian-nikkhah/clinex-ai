@@ -38,6 +38,13 @@ class TestSettings(unittest.TestCase):
             self.assertEqual(settings.api_v1_prefix, "/api/v1")
             self.assertIsNone(settings.qdrant_api_key)
 
+    def test_production_debug_defaults_false_and_rejects_explicit_true(self) -> None:
+        prod_settings = Settings(app_env="production")
+        self.assertFalse(prod_settings.app_debug)
+
+        with self.assertRaises(ValidationError):
+            Settings(app_env="production", app_debug=True)
+
     def test_invalid_api_prefix_and_backend_mismatch_raise(self) -> None:
         with self.assertRaises(ValidationError):
             Settings(api_v1_prefix="api/v1")

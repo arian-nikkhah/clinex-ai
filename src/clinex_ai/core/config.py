@@ -19,7 +19,12 @@ def _strip_inline_comment(raw_value: str) -> str:
             in_single = not in_single
         elif ch == '"' and not in_single:
             in_double = not in_double
-        elif ch == "#" and not in_single and not in_double and (idx == 0 or raw_value[idx - 1].isspace()):
+        elif (
+            ch == "#"
+            and not in_single
+            and not in_double
+            and (idx == 0 or raw_value[idx - 1].isspace())
+        ):
             return raw_value[:idx].rstrip()
     return raw_value.strip()
 
@@ -105,18 +110,28 @@ class Settings(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def _validate_backend_and_url(self) -> "Settings":
+    def _validate_security_and_backend(self) -> Settings:
+        if self.app_env == "production":
+            if "app_debug" not in self.model_fields_set:
+                self.app_debug = False
+            elif self.app_debug:
+                raise ValueError("app_debug cannot be True in production environment.")
+
         url_lower = self.database_url.lower()
         if url_lower.startswith("sqlite"):
             return self
         if self.db_backend == "postgresql" and not url_lower.startswith("postgresql"):
-            raise ValueError("database_url scheme must start with 'postgresql' when db_backend='postgresql'.")
+            raise ValueError(
+                "database_url scheme must start with 'postgresql' when db_backend='postgresql'."
+            )
         if self.db_backend == "mssql" and not url_lower.startswith("mssql"):
-            raise ValueError("database_url scheme must start with 'mssql' when db_backend='mssql'.")
+            raise ValueError(
+                "database_url scheme must start with 'mssql' when db_backend='mssql'."
+            )
         return self
 
     @classmethod
-    def from_env(cls, dotenv_path: Path | None = None) -> "Settings":
+    def from_env(cls, dotenv_path: Path | None = None) -> Settings:
         """Build validated Settings from `.env` (if present) overlaid with `os.environ`."""
         file_vars = _load_dotenv_file(dotenv_path or Path(".env"))
         merged: dict[str, str] = {**file_vars, **dict(os.environ)}
@@ -126,7 +141,7 @@ class Settings(BaseModel):
             env_key = field_name.upper()
             if env_key in merged:
                 field_data[field_name] = merged[env_key]
-        return cls(**field_data)
+        return cls.model_validate(field_data)
 
 
 @lru_cache(maxsize=1)
