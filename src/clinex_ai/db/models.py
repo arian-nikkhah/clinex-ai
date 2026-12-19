@@ -87,7 +87,6 @@ class Doctor(Base):
             "ix_doctors_filter_composite",
             "specialty_id",
             "is_available",
-            "is_online",
             sa.desc("rating"),
         ),
     )
@@ -107,9 +106,6 @@ class Doctor(Base):
     )
     review_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=sa.text("0")
-    )
-    is_online: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default=false(), index=True
     )
     is_available: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true(), index=True

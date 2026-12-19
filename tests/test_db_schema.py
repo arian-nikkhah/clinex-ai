@@ -70,7 +70,6 @@ class TestRelationalSchema(unittest.TestCase):
         self.assertIn("ix_doctors_filter_composite", doctor_indexes)
         self.assertIn("ix_doctors_specialty_id", doctor_indexes)
         self.assertIn("ix_doctors_rating", doctor_indexes)
-        self.assertIn("ix_doctors_is_online", doctor_indexes)
         self.assertIn("ix_doctors_is_available", doctor_indexes)
         self.assertIn("ix_doctors_external_id", doctor_indexes)
 
@@ -153,7 +152,6 @@ class TestRelationalSchema(unittest.TestCase):
                 bio="متخصص مغز و اعصاب با تمرکز بر میگرن و اختلالات خواب.",
                 rating=4.9,
                 review_count=85,
-                is_online=True,
                 is_available=True,
                 metadata_json={"city": "Tehran"},
             )

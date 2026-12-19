@@ -49,7 +49,6 @@ class TestSchemas(unittest.TestCase):
             bio="متخصص روانپزشكي با تمركز بر اختلالات خواب و اضطراب.",
             rating=4.8,
             review_count=120,
-            is_online=True,
             profile_url="",
             metadata_json={"city": "Tehran", "subspecialty": "sleep"},
         )

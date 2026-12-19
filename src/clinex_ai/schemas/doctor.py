@@ -35,7 +35,6 @@ class DoctorCreate(BaseSchema):
     )
     rating: float = Field(default=0.0, ge=0.0, le=5.0)
     review_count: int = Field(default=0, ge=0)
-    is_online: bool = Field(default=False)
     is_available: bool = Field(default=True)
     source_platform: str = Field(default="public_directory", min_length=2, max_length=64)
     profile_url: str | None = Field(default=None, max_length=512)
@@ -89,7 +88,6 @@ class DoctorPublic(BaseSchema):
     bio: str
     rating: float = Field(ge=0.0, le=5.0)
     review_count: int = Field(ge=0)
-    is_online: bool
     is_available: bool
     profile_url: str | None = None
     metadata_json: dict[str, Any] | None = None
@@ -100,7 +98,6 @@ class DoctorFilterParams(BaseSchema):
 
     specialty_slug: str | None = Field(default=None, min_length=2, max_length=64)
     min_rating: float | None = Field(default=None, ge=0.0, le=5.0)
-    online_only: bool = Field(default=False)
     available_only: bool = Field(default=False)
     q: str | None = Field(default=None, max_length=200)
     sort_by: Literal["rating", "review_count", "id"] = Field(default="rating")

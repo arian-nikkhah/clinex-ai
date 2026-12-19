@@ -34,7 +34,6 @@ CREATE TABLE IF NOT EXISTS doctors (
     bio             TEXT             NOT NULL,
     rating          DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     review_count    INTEGER          NOT NULL DEFAULT 0,
-    is_online       BOOLEAN          NOT NULL DEFAULT FALSE,
     is_available    BOOLEAN          NOT NULL DEFAULT TRUE,
     source_platform VARCHAR(64)      NOT NULL DEFAULT 'public_directory',
     profile_url     VARCHAR(512),
@@ -60,12 +59,10 @@ CREATE INDEX IF NOT EXISTS ix_doctors_specialty_id
     ON doctors (specialty_id);
 CREATE INDEX IF NOT EXISTS ix_doctors_rating
     ON doctors (rating);
-CREATE INDEX IF NOT EXISTS ix_doctors_is_online
-    ON doctors (is_online);
 CREATE INDEX IF NOT EXISTS ix_doctors_is_available
     ON doctors (is_available);
 CREATE INDEX IF NOT EXISTS ix_doctors_filter_composite
-    ON doctors (specialty_id, is_available, is_online, rating DESC);
+    ON doctors (specialty_id, is_available, rating DESC);
 
 -- 3. Triage sessions skeleton (Phase 3 conversational agent)
 CREATE TABLE IF NOT EXISTS triage_sessions (

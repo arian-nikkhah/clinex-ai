@@ -74,7 +74,7 @@ class Settings(BaseModel):
     )
 
     # Relational Database (Phase 1)
-    db_backend: Literal["postgresql", "mssql"] = Field(default="postgresql")
+    db_backend: Literal["postgresql", "mssql", "sqlite"] = Field(default="postgresql")
     database_url: str = Field(
         default="postgresql+psycopg://clinex:clinex_dev_password@localhost:5432/clinex_ai"
     )
@@ -118,6 +118,10 @@ class Settings(BaseModel):
                 raise ValueError("app_debug cannot be True in production environment.")
 
         url_lower = self.database_url.lower()
+        if self.db_backend == "sqlite" and not url_lower.startswith("sqlite"):
+            raise ValueError(
+                "database_url scheme must start with 'sqlite' when db_backend='sqlite'."
+            )
         if url_lower.startswith("sqlite"):
             return self
         if self.db_backend == "postgresql" and not url_lower.startswith("postgresql"):
