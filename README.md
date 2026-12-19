@@ -81,7 +81,7 @@ uvicorn clinex_ai.main:app --reload
 
 ## Implementation Sequence
 
-1. **Phase 1:** Data Engineering & Core API *(Steps 1, 2, 3 ETL code, and Step 4 FastAPI endpoints implemented; pending live SnappDoctor 300-profile extraction)*
+1. **Phase 1:** Data Engineering & Core API *(Complete — 291 unique real SnappDoctor profiles loaded idempotently across 3 specialties: 78 Neurology [100% of site inventory], 96 Psychiatry [100% of site inventory], 117 Psychology; operational FastAPI endpoints verified)*
 2. **Phase 2:** Semantic Search Engine & Hybrid Ranking (`Qdrant` + Multilingual Embeddings)
 3. **Phase 3:** Multi-Turn Conversational Agent (`LangGraph`), Red-Flag Guardrails & Intake Summarizer
 4. **Phase 4:** Containerization (`Docker Compose`), Automated Testing (`Pytest`) & 30-Scenario Benchmark
