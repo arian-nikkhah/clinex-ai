@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Iterable
 from typing import Any
@@ -14,8 +15,60 @@ _NON_DIGIT_RE = re.compile(r"[^\d]")
 
 
 def compute_bio_hash(bio: str) -> str:
-    """Return deterministic SHA-256 hex digest of a cleaned biography for Phase 2 vector sync."""
+    """Return deterministic SHA-256 hex digest of a cleaned biography."""
     return hashlib.sha256(clean_text(bio).encode("utf-8")).hexdigest()
+
+
+def extract_deduped_subspecialties(
+    bio: str,
+    metadata_json: dict[str, Any] | None,
+) -> list[str]:
+    """Return cleaned subspecialties not already stated verbatim inside the doctor's bio."""
+    if not metadata_json:
+        return []
+    raw_subs = metadata_json.get("subspecialties")
+    if not isinstance(raw_subs, list):
+        return []
+
+    bio_clean = clean_text(bio)
+    bio_space = bio_clean.replace("\u200c", " ")
+    result: list[str] = []
+    seen: set[str] = set()
+    for entry in raw_subs:
+        if not isinstance(entry, str) or not entry.strip():
+            continue
+        item = clean_text(entry)
+        item_space = item.replace("\u200c", " ")
+        if not item or item_space in seen:
+            continue
+        if item in bio_clean or item_space in bio_space:
+            continue
+        seen.add(item_space)
+        result.append(item)
+    return result
+
+
+def compute_passage_hash(
+    specialty_slug: str,
+    bio: str,
+    metadata_json: dict[str, Any] | None = None,
+) -> str:
+    """Return deterministic SHA-256 digest of all fields embedded in a doctor's semantic passage.
+
+    Covers `specialty_slug`, `metadata_json["title"]`, deduplicated `subspecialties`, and `bio`
+    so any change to passage-relevant attributes triggers incremental re-embedding.
+    """
+    metadata = metadata_json or {}
+    raw_title = metadata.get("title")
+    title = clean_text(raw_title) if isinstance(raw_title, str) and raw_title.strip() else ""
+    payload = {
+        "specialty_slug": specialty_slug.strip().lower(),
+        "title": title,
+        "subspecialties": extract_deduped_subspecialties(bio, metadata),
+        "bio": clean_text(bio),
+    }
+    serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
 def _parse_rating(value: object) -> float:

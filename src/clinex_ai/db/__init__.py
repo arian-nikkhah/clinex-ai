@@ -10,7 +10,6 @@ from clinex_ai.db.models import (
 )
 from clinex_ai.db.session import (
     create_db_engine,
-    get_database_url,
     get_db,
     get_db_for_factory,
     get_engine,
@@ -27,7 +26,6 @@ __all__ = [
     "TriageMessage",
     "IntakeSummary",
     "create_db_engine",
-    "get_database_url",
     "get_engine",
     "get_session_factory",
     "get_db",

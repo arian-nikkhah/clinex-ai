@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -17,6 +18,8 @@ from clinex_ai.services.doctor_service import (
     DoctorRepositoryProtocol,
     SQLAlchemyDoctorRepository,
 )
+
+_SEARCH_SERVICE_LOCK = threading.Lock()
 
 
 def get_active_settings(request: Request) -> Settings:
@@ -37,29 +40,35 @@ def get_doctor_repository(
 def get_hybrid_search_service(request: Request) -> HybridDoctorSearchService:
     """Resolve or lazily initialize an app-scoped hybrid semantic search service."""
     state = request.app.state
-    service: HybridDoctorSearchService | None = getattr(state, "search_service", None)
-    if service is not None:
-        return service
+    existing = getattr(state, "search_service", None)
+    if isinstance(existing, HybridDoctorSearchService):
+        return existing
 
-    settings = get_active_settings(request)
-    vector_store = QdrantVectorStore(
-        collection_name=settings.qdrant_collection_name,
-        url=None if settings.qdrant_path is not None else settings.qdrant_url,
-        api_key=settings.qdrant_api_key,
-        path=settings.qdrant_path,
-    )
-    embedder = FastEmbedder(model_name=settings.embedding_model_name)
-    weights = HybridWeights(
-        semantic=settings.hybrid_weight_semantic,
-        rating=settings.hybrid_weight_rating,
-        availability=settings.hybrid_weight_availability,
-    )
-    service = HybridDoctorSearchService(
-        vector_store=vector_store,
-        embedder=embedder,
-        weights=weights,
-        bayesian_prior_weight=settings.bayesian_prior_weight,
-    )
-    state.vector_store = vector_store
-    state.search_service = service
-    return service
+    with _SEARCH_SERVICE_LOCK:
+        existing = getattr(state, "search_service", None)
+        if isinstance(existing, HybridDoctorSearchService):
+            return existing
+
+        settings = get_active_settings(request)
+        vector_store = QdrantVectorStore(
+            collection_name=settings.qdrant_collection_name,
+            url=None if settings.qdrant_path is not None else settings.qdrant_url,
+            api_key=settings.qdrant_api_key,
+            path=settings.qdrant_path,
+        )
+        embedder = FastEmbedder(model_name=settings.embedding_model_name)
+        weights = HybridWeights(
+            semantic=settings.hybrid_weight_semantic,
+            rating=settings.hybrid_weight_rating,
+            availability=settings.hybrid_weight_availability,
+        )
+        service = HybridDoctorSearchService(
+            vector_store=vector_store,
+            embedder=embedder,
+            weights=weights,
+            bayesian_prior_weight=settings.bayesian_prior_weight,
+            unrated_rating_prior=settings.unrated_rating_prior,
+        )
+        state.vector_store = vector_store
+        state.search_service = service
+        return service

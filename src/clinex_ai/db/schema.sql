@@ -53,14 +53,8 @@ CREATE TABLE IF NOT EXISTS doctors (
         CHECK (review_count >= 0)
 );
 
-CREATE INDEX IF NOT EXISTS ix_doctors_external_id
-    ON doctors (external_id);
-CREATE INDEX IF NOT EXISTS ix_doctors_specialty_id
-    ON doctors (specialty_id);
 CREATE INDEX IF NOT EXISTS ix_doctors_rating
     ON doctors (rating);
-CREATE INDEX IF NOT EXISTS ix_doctors_is_available
-    ON doctors (is_available);
 CREATE INDEX IF NOT EXISTS ix_doctors_filter_composite
     ON doctors (specialty_id, is_available, rating DESC);
 

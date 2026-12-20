@@ -25,10 +25,12 @@ from clinex_ai.search import (
     HybridDoctorSearchService,
     HybridWeights,
     QdrantVectorStore,
+    build_doctor_passage,
     compute_bayesian_rating_score,
     compute_hybrid_score,
     sync_doctors_to_qdrant,
 )
+from clinex_ai.search.__main__ import main as search_cli_main
 
 
 class _DeterministicKeywordEmbedder:
@@ -60,7 +62,8 @@ class _DeterministicKeywordEmbedder:
     def embed_passages(self, texts: Sequence[str]) -> list[list[float]]:
         return [self._encode(t) for t in texts]
 
-    def embed_query(self, text: str) -> list[float]:
+    def embed_query(self, text: str, *, already_cleaned: bool = False) -> list[float]:
+        _ = already_cleaned
         return self._encode(text)
 
 
@@ -133,9 +136,17 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
         self.engine.dispose()
 
     def test_bayesian_rating_and_hybrid_weights_math(self) -> None:
-        # Unrated doctor receives fair neutral prior instead of 0.0
-        unrated = compute_bayesian_rating_score(0.0, 0, global_mean=4.7, prior_weight=10)
-        self.assertAlmostEqual(unrated, 4.7 / 5.0, places=4)
+        # Unrated doctor receives conservative capped prior (`min(global_mean, unrated_prior)`)
+        unrated_capped = compute_bayesian_rating_score(
+            0.0, 0, global_mean=4.79, prior_weight=10, unrated_prior=4.3
+        )
+        self.assertAlmostEqual(unrated_capped, 4.3 / 5.0, places=4)
+
+        # When global mean is lower than unrated_prior, global mean wins
+        unrated_low_mean = compute_bayesian_rating_score(
+            0.0, 0, global_mean=4.0, prior_weight=10, unrated_prior=4.3
+        )
+        self.assertAlmostEqual(unrated_low_mean, 4.0 / 5.0, places=4)
 
         # High review count pulls rating closer to observed score than 1 review
         many_reviews = compute_bayesian_rating_score(5.0, 200, global_mean=4.5, prior_weight=10)
@@ -162,6 +173,17 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
         with self.assertRaises(ValueError):
             HybridWeights(semantic=0.5, rating=0.5, availability=0.5)
 
+    def test_passage_deduplicates_subspecialties_already_in_bio(self) -> None:
+        with self.SessionLocal() as db:
+            doc = db.query(Doctor).filter(Doctor.external_id == "n-high").one()
+            doc.metadata_json = {
+                "title": "فلوشیپ سردرد",
+                "subspecialties": ["درمان میگرن شدید", "نوار مغز (EEG)"],
+            }
+            passage = build_doctor_passage(doc)
+        self.assertIn("نوار مغز (EEG)", passage)
+        self.assertEqual(passage.count("درمان میگرن شدید"), 1)
+
     def test_incremental_qdrant_indexing_and_stale_pruning(self) -> None:
         with self.SessionLocal() as db:
             r1 = sync_doctors_to_qdrant(db, self.vector_store, self.embedder)
@@ -177,6 +199,17 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
         self.assertEqual(r2.skipped_already_indexed, 4)
         self.assertEqual(r2.pruned_stale_count, 0)
 
+        # Updating passage-relevant metadata triggers selective re-embedding via passage hash
+        with self.SessionLocal() as db:
+            d_panic = db.query(Doctor).filter(Doctor.external_id == "p-panic").one()
+            d_panic.metadata_json = {"title": "فلوشیپ اختلالات خواب"}
+            db.commit()
+
+        with self.SessionLocal() as db:
+            r_meta = sync_doctors_to_qdrant(db, self.vector_store, self.embedder)
+        self.assertEqual(r_meta.indexed_count, 1)
+        self.assertEqual(r_meta.skipped_already_indexed, 3)
+
         # Deleting one doctor in SQL prunes its stale Qdrant vector on next sync
         with self.SessionLocal() as db:
             to_delete = db.query(Doctor).filter(Doctor.external_id == "n-low").one()
@@ -188,9 +221,12 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
         self.assertEqual(r3.pruned_stale_count, 1)
         self.assertEqual(r3.total_qdrant_points, 3)
 
-        # Dimension mismatch must raise ValueError
+        # Dimension mismatch must raise ValueError unless recreate_on_mismatch=True
         with self.assertRaises(ValueError):
             self.vector_store.ensure_collection(vector_size=999)
+
+        self.vector_store.ensure_collection(vector_size=8, recreate_on_mismatch=True)
+        self.assertEqual(self.vector_store.count(), 0)
 
     def test_semantic_search_endpoint_live_sql_sensitivity_and_safety_disclaimer(self) -> None:
         with self.SessionLocal() as db:
@@ -242,7 +278,26 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
             self.assertEqual(resp_after.status_code, 200)
             self.assertEqual(resp_after.json()["items"][0]["doctor"]["external_id"], "n-low")
 
-            # 3. Specialty and availability filtering
+            # 3. Doctor indexed with is_available=False flipped to True in SQL MUST appear
+            # under available_only=True without re-indexing Qdrant (CRITICAL-1 fix)
+            with self.SessionLocal() as db:
+                d_adhd = db.query(Doctor).filter(Doctor.external_id == "c-adhd").one()
+                d_adhd.is_available = True
+                db.commit()
+
+            resp_flipped = client.post(
+                "/api/v1/doctors/search",
+                json={
+                    "query": "بیش‌فعالی کودک و عدم تمرکز",
+                    "specialty_slug": "psychology",
+                    "available_only": True,
+                },
+            )
+            self.assertEqual(resp_flipped.status_code, 200)
+            flipped_ids = [item["doctor"]["external_id"] for item in resp_flipped.json()["items"]]
+            self.assertEqual(flipped_ids, ["c-adhd"])
+
+            # 4. Specialty and availability filtering
             resp_filtered = client.post(
                 "/api/v1/doctors/search",
                 json={
@@ -256,6 +311,53 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
             items = resp_filtered.json()["items"]
             self.assertEqual(len(items), 1)
             self.assertEqual(items[0]["doctor"]["external_id"], "p-panic")
+
+            # 5. Unknown specialty_slug fails fast with HTTP 404 (MEDIUM-5 fix)
+            resp_unknown = client.post(
+                "/api/v1/doctors/search",
+                json={
+                    "query": "سردرد شدید و میگرن دارم",
+                    "specialty_slug": "dermatology",
+                },
+            )
+            self.assertEqual(resp_unknown.status_code, 404)
+
+    def test_search_cli_rejects_conflicting_qdrant_flags(self) -> None:
+        rc = search_cli_main(
+            [
+                "--qdrant-path",
+                ":memory:",
+                "--qdrant-url",
+                "http://localhost:6333",
+            ]
+        )
+        self.assertEqual(rc, 2)
+
+    def test_token_aware_chunking_covers_entire_long_persian_bio(self) -> None:
+        from clinex_ai.search.embedder import chunk_text_with_tokenizer
+
+        class _FakeEncoding:
+            def __init__(self, text: str) -> None:
+                self.offsets: list[tuple[int, int]] = []
+                idx = 0
+                for word in text.split(" "):
+                    end = idx + len(word)
+                    self.offsets.append((idx, end))
+                    idx = end + 1
+
+        class _FakeTokenizer:
+            def encode(self, text: str, add_special_tokens: bool = False) -> _FakeEncoding:
+                _ = add_special_tokens
+                return _FakeEncoding(text)
+
+        words = [f"علائم_{i}" for i in range(60)]
+        words[-1] = "نوار‌مغز_پایانی"
+        long_bio = " ".join(words)
+        chunks = chunk_text_with_tokenizer(long_bio, _FakeTokenizer(), max_tokens=20)
+        self.assertGreaterEqual(len(chunks), 3)
+        # First token and final tail token must BOTH be preserved (zero truncation)
+        self.assertIn("علائم_0", chunks[0])
+        self.assertIn("نوار‌مغز_پایانی", chunks[-1])
 
 
 if __name__ == "__main__":

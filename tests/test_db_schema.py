@@ -68,10 +68,10 @@ class TestRelationalSchema(unittest.TestCase):
 
         doctor_indexes = {idx["name"] for idx in inspector.get_indexes("doctors")}
         self.assertIn("ix_doctors_filter_composite", doctor_indexes)
-        self.assertIn("ix_doctors_specialty_id", doctor_indexes)
         self.assertIn("ix_doctors_rating", doctor_indexes)
-        self.assertIn("ix_doctors_is_available", doctor_indexes)
-        self.assertIn("ix_doctors_external_id", doctor_indexes)
+        self.assertNotIn("ix_doctors_specialty_id", doctor_indexes)
+        self.assertNotIn("ix_doctors_is_available", doctor_indexes)
+        self.assertNotIn("ix_doctors_external_id", doctor_indexes)
 
         doctor_uqs = {uq["name"] for uq in inspector.get_unique_constraints("doctors")}
         self.assertIn("uq_doctors_platform_external_id", doctor_uqs)

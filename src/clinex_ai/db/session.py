@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Generator
 from functools import lru_cache
 from pathlib import Path
@@ -15,6 +16,7 @@ from clinex_ai.core.config import Settings, get_settings
 from clinex_ai.db.base import Base
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_APP_DB_LOCK = threading.Lock()
 
 
 def _resolve_sqlite_url(url: str) -> str:
@@ -29,11 +31,6 @@ def _resolve_sqlite_url(url: str) -> str:
         return url
     root_candidate = (_PROJECT_ROOT / candidate).resolve()
     return f"sqlite:///{root_candidate.as_posix()}"
-
-
-def get_database_url() -> str:
-    """Return the configured relational database connection string."""
-    return get_settings().database_url
 
 
 def create_db_engine(
@@ -130,18 +127,23 @@ def get_db_for_factory(
 
 
 def get_db(request: Request) -> Generator[Session, None, None]:
-    """FastAPI dependency yielding a transactional Session scoped to app.state.settings."""
+    """FastAPI dependency yielding a thread-safe Session scoped to app.state.settings."""
     state = request.app.state
     factory: sessionmaker[Session] | None = getattr(state, "session_factory", None)
     if factory is None:
-        app_settings: Settings | None = getattr(state, "settings", None)
-        if app_settings is not None:
-            engine = create_db_engine(app_settings.database_url, echo=app_settings.db_echo)
-            factory = get_session_factory(engine)
-            state.db_engine = engine
-            state.session_factory = factory
-        else:
-            factory = get_session_factory()
+        with _APP_DB_LOCK:
+            factory = getattr(state, "session_factory", None)
+            if factory is None:
+                app_settings: Settings | None = getattr(state, "settings", None)
+                if app_settings is not None:
+                    engine = create_db_engine(
+                        app_settings.database_url, echo=app_settings.db_echo
+                    )
+                    factory = get_session_factory(engine)
+                    state.db_engine = engine
+                    state.session_factory = factory
+                else:
+                    factory = get_session_factory()
     yield from get_db_for_factory(factory)
 
 

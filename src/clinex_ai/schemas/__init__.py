@@ -11,7 +11,6 @@ from clinex_ai.schemas.doctor import (
     DoctorCreate,
     DoctorFilterParams,
     DoctorPublic,
-    DoctorRecord,
 )
 from clinex_ai.schemas.safety import RedFlagAlert, SafetyDisclaimer
 from clinex_ai.schemas.search import (
@@ -37,7 +36,6 @@ __all__ = [
     "SpecialtyCreate",
     "SpecialtyPublic",
     "DoctorCreate",
-    "DoctorRecord",
     "DoctorPublic",
     "DoctorFilterParams",
     "DoctorSemanticSearchRequest",

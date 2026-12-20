@@ -7,7 +7,7 @@ from clinex_ai.search.ranking import (
     compute_bayesian_rating_score,
     compute_hybrid_score,
 )
-from clinex_ai.search.service import HybridDoctorSearchService
+from clinex_ai.search.service import HybridDoctorSearchService, SpecialtyNotFoundError
 from clinex_ai.search.vector_store import QdrantVectorStore, VectorHit
 
 __all__ = [
@@ -22,4 +22,5 @@ __all__ = [
     "IndexRunReport",
     "sync_doctors_to_qdrant",
     "HybridDoctorSearchService",
+    "SpecialtyNotFoundError",
 ]

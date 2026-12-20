@@ -48,6 +48,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    if args.qdrant_path is not None and args.qdrant_url is not None:
+        print(
+            "Cannot specify both --qdrant-path and --qdrant-url simultaneously.",
+            file=sys.stderr,
+        )
+        return 2
+
     settings = get_settings()
     engine = (
         create_db_engine(args.database_url, echo=False)
@@ -56,8 +63,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     init_db(engine)
 
-    qdrant_path = args.qdrant_path if args.qdrant_path is not None else settings.qdrant_path
-    qdrant_url = args.qdrant_url if args.qdrant_url is not None else settings.qdrant_url
+    if args.qdrant_url is not None:
+        qdrant_path = None
+        qdrant_url = args.qdrant_url
+    elif args.qdrant_path is not None:
+        qdrant_path = args.qdrant_path
+        qdrant_url = None
+    else:
+        qdrant_path = settings.qdrant_path
+        qdrant_url = settings.qdrant_url
     model_name = args.model_name or settings.embedding_model_name
 
     vector_store = QdrantVectorStore(

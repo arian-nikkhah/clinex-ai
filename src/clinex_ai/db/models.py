@@ -92,13 +92,12 @@ class Doctor(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    external_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    external_id: Mapped[str] = mapped_column(String(128), nullable=False)
     full_name: Mapped[str] = mapped_column(Unicode(160), nullable=False)
     specialty_id: Mapped[int] = mapped_column(
         Integer,
         ForeignKey("specialties.id", ondelete="NO ACTION"),
         nullable=False,
-        index=True,
     )
     bio: Mapped[str] = mapped_column(UnicodeTextVariant, nullable=False)
     rating: Mapped[float] = mapped_column(
@@ -108,7 +107,7 @@ class Doctor(Base):
         Integer, nullable=False, default=0, server_default=sa.text("0")
     )
     is_available: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True, server_default=true(), index=True
+        Boolean, nullable=False, default=True, server_default=true()
     )
     source_platform: Mapped[str] = mapped_column(
         String(64),

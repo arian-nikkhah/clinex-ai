@@ -55,7 +55,6 @@ class SQLAlchemyDoctorRepository:
             conditions.append(Doctor.is_available.is_(True))
 
         if filters.q is not None:
-            exact_pattern = f"%{_escape_like(filters.q)}%"
             zwnj_space_query = filters.q.replace("\u200c", " ")
             space_pattern = f"%{_escape_like(zwnj_space_query)}%"
             zwnj_compact_query = filters.q.replace("\u200c", "")
@@ -68,8 +67,6 @@ class SQLAlchemyDoctorRepository:
 
             conditions.append(
                 or_(
-                    Doctor.full_name.ilike(exact_pattern, escape="\\"),
-                    Doctor.bio.ilike(exact_pattern, escape="\\"),
                     name_norm_space.ilike(space_pattern, escape="\\"),
                     bio_norm_space.ilike(space_pattern, escape="\\"),
                     name_norm_compact.ilike(compact_pattern, escape="\\"),

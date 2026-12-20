@@ -11,7 +11,6 @@ from sqlalchemy import Engine
 from clinex_ai.api.v1.router import api_router
 from clinex_ai.core.config import Settings, get_settings
 from clinex_ai.core.logging import configure_logging
-from clinex_ai.db.session import reset_db_caches
 from clinex_ai.search.vector_store import QdrantVectorStore
 
 
@@ -29,7 +28,6 @@ async def _lifespan(application: FastAPI) -> AsyncIterator[None]:
         app_engine.dispose()
         application.state.db_engine = None
         application.state.session_factory = None
-    reset_db_caches()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

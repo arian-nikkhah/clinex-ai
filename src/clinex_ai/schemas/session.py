@@ -32,9 +32,6 @@ class TriageSessionCreate(BaseSchema):
             return cleaned or None
         return value
 
-    def normalized_complaint(self) -> str:
-        return normalize_text(self.initial_complaint)
-
 
 class TriageSessionPublic(BaseSchema):
     """Public state of a patient intake session."""

@@ -8,8 +8,18 @@ from pathlib import Path
 from typing import Any
 
 from qdrant_client import QdrantClient, models
+from qdrant_client.http.exceptions import UnexpectedResponse
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _is_missing_collection_error(exc: Exception) -> bool:
+    """Detect whether a Qdrant local or HTTP exception indicates a missing collection."""
+    if isinstance(exc, UnexpectedResponse) and exc.status_code == 404:
+        return True
+    if isinstance(exc, ValueError) and "not found" in str(exc).lower():
+        return True
+    return False
 
 
 def _resolve_qdrant_path(raw_path: str) -> str:
@@ -67,7 +77,12 @@ class QdrantVectorStore:
     def collection_name(self) -> str:
         return self._collection_name
 
-    def ensure_collection(self, vector_size: int) -> None:
+    def ensure_collection(
+        self,
+        vector_size: int,
+        *,
+        recreate_on_mismatch: bool = False,
+    ) -> None:
         """Create the doctors collection idempotently and verify vector dimensions."""
         if not self._client.collection_exists(self._collection_name):
             self._client.create_collection(
@@ -83,10 +98,20 @@ class QdrantVectorStore:
         info = self._client.get_collection(self._collection_name)
         vectors_cfg = info.config.params.vectors
         if isinstance(vectors_cfg, models.VectorParams) and vectors_cfg.size != vector_size:
-            raise ValueError(
-                f"Qdrant collection '{self._collection_name}' expects dimension "
-                f"{vectors_cfg.size}, but active embedder produces {vector_size}."
+            if not recreate_on_mismatch:
+                raise ValueError(
+                    f"Qdrant collection '{self._collection_name}' expects dimension "
+                    f"{vectors_cfg.size}, but active embedder produces {vector_size}."
+                )
+            self._client.delete_collection(self._collection_name)
+            self._client.create_collection(
+                collection_name=self._collection_name,
+                vectors_config=models.VectorParams(
+                    size=vector_size,
+                    distance=models.Distance.COSINE,
+                ),
             )
+            self._create_payload_indexes()
 
     def _create_payload_indexes(self) -> None:
         """Register payload indexes when connected to a remote Qdrant server."""
@@ -96,11 +121,6 @@ class QdrantVectorStore:
             collection_name=self._collection_name,
             field_name="specialty_slug",
             field_schema=models.PayloadSchemaType.KEYWORD,
-        )
-        self._client.create_payload_index(
-            collection_name=self._collection_name,
-            field_name="is_available",
-            field_schema=models.PayloadSchemaType.BOOL,
         )
 
     def upsert_points(self, points: Sequence[models.PointStruct]) -> None:
@@ -134,17 +154,21 @@ class QdrantVectorStore:
                 break
         return ids
 
-    def prune_stale_ids(self, valid_ids: set[int]) -> int:
-        """Remove Qdrant points whose doctor IDs no longer exist in SQL."""
-        stale_ids = sorted(self.list_point_ids() - valid_ids)
-        if not stale_ids:
+    def delete_ids(self, point_ids: Sequence[int]) -> int:
+        """Delete the specified integer doctor IDs from Qdrant without extra scrolling."""
+        if not point_ids:
             return 0
         self._client.delete(
             collection_name=self._collection_name,
-            points_selector=models.PointIdsList(points=list(stale_ids)),
+            points_selector=models.PointIdsList(points=list(point_ids)),
             wait=True,
         )
-        return len(stale_ids)
+        return len(point_ids)
+
+    def prune_stale_ids(self, valid_ids: set[int]) -> int:
+        """Remove Qdrant points whose doctor IDs no longer exist in SQL."""
+        stale_ids = sorted(self.list_point_ids() - valid_ids)
+        return self.delete_ids(stale_ids)
 
     def search(
         self,
@@ -152,12 +176,12 @@ class QdrantVectorStore:
         *,
         limit: int,
         specialty_slug: str | None = None,
-        available_only: bool = False,
     ) -> list[VectorHit]:
-        """Run semantic cosine similarity search with optional Qdrant metadata filters."""
-        if not self._client.collection_exists(self._collection_name):
-            return []
+        """Run semantic cosine similarity search with optional static specialty filter.
 
+        Live operational filters (`is_available`, `min_rating`) are intentionally applied
+        against SQL rather than Qdrant payloads so operational changes take effect immediately.
+        """
         conditions: list[models.Condition] = []
         if specialty_slug is not None:
             conditions.append(
@@ -166,22 +190,21 @@ class QdrantVectorStore:
                     match=models.MatchValue(value=specialty_slug),
                 )
             )
-        if available_only:
-            conditions.append(
-                models.FieldCondition(
-                    key="is_available",
-                    match=models.MatchValue(value=True),
-                )
-            )
 
         query_filter = models.Filter(must=conditions) if conditions else None
-        response = self._client.query_points(
-            collection_name=self._collection_name,
-            query=query_vector,
-            query_filter=query_filter,
-            limit=limit,
-            with_payload=False,
-        )
+        try:
+            response = self._client.query_points(
+                collection_name=self._collection_name,
+                query=query_vector,
+                query_filter=query_filter,
+                limit=limit,
+                with_payload=False,
+            )
+        except Exception as exc:
+            if _is_missing_collection_error(exc):
+                return []
+            raise
+
         hits: list[VectorHit] = []
         for pt in response.points:
             if isinstance(pt.id, int):

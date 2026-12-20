@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from clinex_ai.db.models import Doctor
-from clinex_ai.etl.pipeline import compute_bio_hash
+from clinex_ai.etl.pipeline import compute_passage_hash
 from clinex_ai.schemas.common import BaseSchema
 from clinex_ai.search.embedder import EmbedderProtocol, build_doctor_passage
 from clinex_ai.search.vector_store import QdrantVectorStore
@@ -38,35 +38,42 @@ def sync_doctors_to_qdrant(
 ) -> IndexRunReport:
     """Synchronize SQL doctor profiles into Qdrant incrementally and idempotently.
 
-    - Embeds doctors with `embedded_at IS NULL`, missing from Qdrant, or when `force=True`.
+    - Embeds doctors with `embedded_at IS NULL`, passage-hash drift, missing from Qdrant,
+      or when `force=True`.
+    - Recreates the collection cleanly if `force=True` and the embedding dimension changed.
     - Updates `Doctor.bio_hash` and `Doctor.embedded_at` in SQL after Qdrant upsert succeeds.
-    - Prunes stale Qdrant points that no longer exist in SQL so SQL and Qdrant stay 1-to-1.
+    - Prunes stale Qdrant points that no longer exist in SQL using a single ID scan.
     """
     dim = embedder.dimension
-    vector_store.ensure_collection(dim)
+    vector_store.ensure_collection(dim, recreate_on_mismatch=force)
 
     doctors = list(db.execute(select(Doctor).order_by(Doctor.id.asc())).scalars().all())
     valid_ids = {doc.id for doc in doctors}
     existing_qdrant_ids = vector_store.list_point_ids()
 
-    to_index: list[Doctor] = []
+    to_index: list[tuple[Doctor, str]] = []
     skipped = 0
     for doc in doctors:
-        needs_embed = force or doc.embedded_at is None or doc.id not in existing_qdrant_ids
+        expected_hash = compute_passage_hash(doc.specialty_slug, doc.bio, doc.metadata_json)
+        needs_embed = (
+            force
+            or doc.embedded_at is None
+            or doc.bio_hash != expected_hash
+            or doc.id not in existing_qdrant_ids
+        )
         if needs_embed:
-            to_index.append(doc)
+            to_index.append((doc, expected_hash))
         else:
             skipped += 1
 
     now = datetime.now(UTC)
     for start in range(0, len(to_index), batch_size):
-        batch = to_index[start : start + batch_size]
-        passages = [build_doctor_passage(doc) for doc in batch]
+        batch_pairs = to_index[start : start + batch_size]
+        passages = [build_doctor_passage(doc) for doc, _ in batch_pairs]
         vectors = embedder.embed_passages(passages)
         points: list[models.PointStruct] = []
-        for doc, vec in zip(batch, vectors, strict=True):
-            bio_hash = doc.bio_hash or compute_bio_hash(doc.bio)
-            doc.bio_hash = bio_hash
+        for (doc, expected_hash), vec in zip(batch_pairs, vectors, strict=True):
+            doc.bio_hash = expected_hash
             points.append(
                 models.PointStruct(
                     id=doc.id,
@@ -77,17 +84,17 @@ def sync_doctors_to_qdrant(
                         "source_platform": doc.source_platform,
                         "specialty_id": doc.specialty_id,
                         "specialty_slug": doc.specialty_slug,
-                        "is_available": doc.is_available,
-                        "bio_hash": bio_hash,
+                        "bio_hash": expected_hash,
                     },
                 )
             )
         vector_store.upsert_points(points)
-        for doc in batch:
+        for doc, _ in batch_pairs:
             doc.embedded_at = now
 
     db.commit()
-    pruned = vector_store.prune_stale_ids(valid_ids)
+    stale_ids = sorted(existing_qdrant_ids - valid_ids)
+    pruned = vector_store.delete_ids(stale_ids)
 
     return IndexRunReport(
         model_name=embedder.model_name,

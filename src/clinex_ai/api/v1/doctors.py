@@ -16,7 +16,7 @@ from clinex_ai.schemas.search import (
     DoctorSemanticSearchRequest,
     DoctorSemanticSearchResponse,
 )
-from clinex_ai.search.service import HybridDoctorSearchService
+from clinex_ai.search.service import HybridDoctorSearchService, SpecialtyNotFoundError
 from clinex_ai.services.doctor_service import DoctorRepositoryProtocol
 
 router = APIRouter(prefix="/doctors", tags=["doctors"])
@@ -111,7 +111,13 @@ def search_doctors_semantic(
     search_service: Annotated[HybridDoctorSearchService, Depends(get_hybrid_search_service)],
 ) -> DoctorSemanticSearchResponse:
     """Match a layperson symptom description semantically and rank with live SQL signals."""
-    return search_service.search(db, payload)
+    try:
+        return search_service.search(db, payload)
+    except SpecialtyNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
 
 
 @router.get(

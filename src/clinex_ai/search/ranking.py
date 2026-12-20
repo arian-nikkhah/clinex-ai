@@ -32,14 +32,16 @@ def compute_bayesian_rating_score(
     *,
     global_mean: float = 4.7,
     prior_weight: int = 10,
+    unrated_prior: float = 4.3,
 ) -> float:
     """Compute a normalized `[0.0, 1.0]` rating quality score using Bayesian smoothing.
 
-    Unrated doctors (`review_count == 0`, `rating == 0.0`) receive a fair neutral prior
-    (`global_mean / 5.0`) instead of being unfairly crushed to zero.
+    Unrated doctors (`review_count == 0`, `rating == 0.0`) receive a conservative neutral prior
+    (`min(global_mean, unrated_prior) / 5.0`) so they are neither crushed to zero nor inflated
+    above proven rated specialists.
     """
     if review_count <= 0:
-        return clamp_unit(global_mean / 5.0)
+        return clamp_unit(min(global_mean, unrated_prior) / 5.0)
     smoothed = (review_count * rating + prior_weight * global_mean) / (
         review_count + prior_weight
     )
@@ -55,6 +57,7 @@ def compute_hybrid_score(
     weights: HybridWeights,
     global_mean_rating: float = 4.7,
     prior_weight: int = 10,
+    unrated_prior: float = 4.3,
 ) -> ScoreBreakdown:
     """Combine semantic similarity, Bayesian rating quality, and availability."""
     semantic_score = clamp_unit(semantic_similarity)
@@ -63,6 +66,7 @@ def compute_hybrid_score(
         review_count,
         global_mean=global_mean_rating,
         prior_weight=prior_weight,
+        unrated_prior=unrated_prior,
     )
     availability_score = 1.0 if is_available else 0.0
     hybrid_score = clamp_unit(

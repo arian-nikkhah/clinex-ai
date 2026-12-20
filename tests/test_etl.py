@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from clinex_ai.db import Doctor, create_db_engine, get_session_factory, init_db
 from clinex_ai.etl import (
-    compute_bio_hash,
+    compute_passage_hash,
     load_specialties_from_json,
     normalize_snappdoctor_record,
     run_etl_from_files,
@@ -225,8 +225,33 @@ class TestETLPipeline(unittest.TestCase):
             self.assertEqual(report3.doctors_updated, 1)
             self.assertEqual(report3.doctors_unchanged, 1)
             self.assertNotEqual(doc1_updated.bio_hash, old_hash)
-            self.assertEqual(doc1_updated.bio_hash, compute_bio_hash(doc1_updated.bio))
+            self.assertEqual(
+                doc1_updated.bio_hash,
+                compute_passage_hash(
+                    doc1_updated.specialty_slug,
+                    doc1_updated.bio,
+                    doc1_updated.metadata_json,
+                ),
+            )
             self.assertIsNone(doc1_updated.embedded_at)
+
+            # Updating passage-relevant metadata (e.g. title) must also invalidate embedded_at
+            with self.SessionLocal() as db:
+                doc1_ref = db.execute(
+                    select(Doctor).where(Doctor.external_id == "doc-1")
+                ).scalar_one()
+                doc1_ref.embedded_at = datetime.now(UTC)
+                db.commit()
+
+            batch[0]["title"] = "فلوشیپ سردرد و میگرن"
+            raw_file.write_text(json.dumps(batch, ensure_ascii=False), encoding="utf-8")
+            with self.SessionLocal() as db:
+                report4 = run_etl_from_files(db, [raw_file], extended_specialties)
+                doc1_meta_updated = db.execute(
+                    select(Doctor).where(Doctor.external_id == "doc-1")
+                ).scalar_one()
+            self.assertEqual(report4.doctors_updated, 1)
+            self.assertIsNone(doc1_meta_updated.embedded_at)
 
     def test_etl_cli_runs_end_to_end_with_explicit_database_url(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

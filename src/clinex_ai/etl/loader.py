@@ -9,11 +9,11 @@ from typing import Any
 
 from pydantic import Field
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, raiseload
 
 from clinex_ai.db.models import Doctor, Specialty
 from clinex_ai.etl.pipeline import (
-    compute_bio_hash,
+    compute_passage_hash,
     normalize_snappdoctor_record,
     validate_doctor_batch,
 )
@@ -90,7 +90,7 @@ def upsert_doctors(
 
     existing_by_key = {
         (doc.source_platform, doc.external_id): doc
-        for doc in db.execute(select(Doctor)).scalars().all()
+        for doc in db.execute(select(Doctor).options(raiseload(Doctor.specialty))).scalars().all()
     }
 
     for item in doctors:
@@ -105,7 +105,7 @@ def upsert_doctors(
             continue
 
         accepted.append(item)
-        new_bio_hash = compute_bio_hash(item.bio)
+        new_bio_hash = compute_passage_hash(item.specialty_slug, item.bio, item.metadata_json)
         key = (item.source_platform, item.external_id)
         existing = existing_by_key.get(key)
 

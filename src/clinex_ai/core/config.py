@@ -102,6 +102,7 @@ class Settings(BaseModel):
     hybrid_weight_rating: float = Field(default=0.20, ge=0.0, le=1.0)
     hybrid_weight_availability: float = Field(default=0.10, ge=0.0, le=1.0)
     bayesian_prior_weight: int = Field(default=10, ge=1, le=500)
+    unrated_rating_prior: float = Field(default=4.3, ge=0.0, le=5.0)
 
     # LLM & Agent Layer (Phase 3)
     llm_provider: Literal["ollama", "openai", "gemini", "custom"] = Field(default="ollama")

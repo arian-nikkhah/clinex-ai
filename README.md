@@ -95,6 +95,6 @@ uvicorn clinex_ai.main:app --reload
 ## Implementation Sequence
 
 1. **Phase 1:** Data Engineering & Core API *(Complete — 291 real unique SnappDoctor profiles loaded idempotently across 3 specialties, Persian ZWNJ restored, FastAPI operational endpoints verified)*
-2. **Phase 2:** Semantic Search Engine & Hybrid Ranking *(Complete — Qdrant 1-to-1 indexed with 291 doctors via ONNX multilingual FastEmbed, Bayesian Hybrid Ranking Score, `POST /api/v1/doctors/search` verified at ~21 ms warm latency)*
+2. **Phase 2:** Semantic Search Engine & Hybrid Ranking *(Complete — Qdrant 1-to-1 indexed with 291 doctors via ONNX multilingual FastEmbed with token-aware sliding-window chunking for 0% bio truncation, conservative Bayesian Hybrid Ranking Score, `POST /api/v1/doctors/search` verified at ~19.4 ms warm latency)*
 3. **Phase 3:** Multi-Turn Conversational Agent (`LangGraph`), Red-Flag Guardrails & Intake Summarizer *(Next)*
 4. **Phase 4:** Containerization (`Docker Compose`), Automated Testing (`Pytest`) & 30-Scenario Benchmark

@@ -72,12 +72,6 @@ class DoctorCreate(BaseSchema):
         return value
 
 
-class DoctorRecord(DoctorCreate):
-    """Database-backed doctor record including internal primary key."""
-
-    id: int = Field(..., ge=1)
-
-
 class DoctorPublic(BaseSchema):
     """Public API schema returned by doctor search and profile endpoints."""
 
