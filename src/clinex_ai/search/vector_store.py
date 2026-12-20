@@ -165,11 +165,6 @@ class QdrantVectorStore:
         )
         return len(point_ids)
 
-    def prune_stale_ids(self, valid_ids: set[int]) -> int:
-        """Remove Qdrant points whose doctor IDs no longer exist in SQL."""
-        stale_ids = sorted(self.list_point_ids() - valid_ids)
-        return self.delete_ids(stale_ids)
-
     def search(
         self,
         query_vector: list[float],

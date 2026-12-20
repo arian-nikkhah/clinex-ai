@@ -14,11 +14,6 @@ from clinex_ai.schemas.doctor import DoctorCreate
 _NON_DIGIT_RE = re.compile(r"[^\d]")
 
 
-def compute_bio_hash(bio: str) -> str:
-    """Return deterministic SHA-256 hex digest of a cleaned biography."""
-    return hashlib.sha256(clean_text(bio).encode("utf-8")).hexdigest()
-
-
 def extract_deduped_subspecialties(
     bio: str,
     metadata_json: dict[str, Any] | None,

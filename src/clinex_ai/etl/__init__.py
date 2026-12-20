@@ -8,7 +8,6 @@ from clinex_ai.etl.loader import (
     upsert_specialties,
 )
 from clinex_ai.etl.pipeline import (
-    compute_bio_hash,
     compute_passage_hash,
     extract_deduped_subspecialties,
     normalize_snappdoctor_record,
@@ -17,7 +16,6 @@ from clinex_ai.etl.pipeline import (
 
 __all__ = [
     "ETLRunReport",
-    "compute_bio_hash",
     "compute_passage_hash",
     "extract_deduped_subspecialties",
     "normalize_snappdoctor_record",

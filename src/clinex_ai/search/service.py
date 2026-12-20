@@ -93,10 +93,9 @@ class HybridDoctorSearchService:
         # `DoctorSemanticSearchRequest` already normalizes `request.query`.
         query_vector = self._embedder.embed_query(request.query, already_cleaned=True)
 
-        has_sql_post_filter = request.min_rating is not None or request.available_only
-        candidate_limit = (
-            max(request.limit * 10, 120) if has_sql_post_filter else max(request.limit * 4, 40)
-        )
+        # Keep the candidate pool size consistent regardless of SQL post-filters so
+        # `response.total` is strictly monotonic (never increases when adding a stricter filter).
+        candidate_limit = max(request.limit * 10, 120)
         hits = self._vector_store.search(
             query_vector,
             limit=candidate_limit,

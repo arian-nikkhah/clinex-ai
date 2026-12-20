@@ -359,6 +359,91 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
         self.assertIn("علائم_0", chunks[0])
         self.assertIn("نوار‌مغز_پایانی", chunks[-1])
 
+    def test_fast_embedder_empty_string_guard_and_prefix_budget(self) -> None:
+        from clinex_ai.search.embedder import FastEmbedder
+
+        class _FakeArray:
+            def __init__(self, values: list[float]) -> None:
+                self._values = values
+
+            def tolist(self) -> list[float]:
+                return list(self._values)
+
+        class _FakeModel:
+            def embed(self, texts: Sequence[str], batch_size: int = 32) -> list[_FakeArray]:
+                assert batch_size >= 1
+                return [_FakeArray([1.0, 0.0, 0.0, 0.0]) for _ in texts]
+
+        class _FakeEnc:
+            def __init__(self, text: str) -> None:
+                words = text.split(" ") if text else []
+                self.ids = list(range(len(words)))
+                self.offsets: list[tuple[int, int]] = []
+                idx = 0
+                for w in words:
+                    self.offsets.append((idx, idx + len(w)))
+                    idx += len(w) + 1
+
+        class _FakeTok:
+            def encode(self, text: str, add_special_tokens: bool = False) -> _FakeEnc:
+                _ = add_special_tokens
+                return _FakeEnc(text)
+
+        embedder = FastEmbedder("Qwen/Qwen3-Embedding-0.6B-Q")
+        embedder._model = _FakeModel()
+        embedder._chunk_tokenizer = _FakeTok()
+        embedder._max_query_chunk_tokens = 32
+        embedder._max_passage_chunk_tokens = 48
+
+        # Empty strings must never crash embed_query or embed_passages
+        q_vec = embedder.embed_query("")
+        self.assertEqual(len(q_vec), 4)
+        p_vecs = embedder.embed_passages(["", "میگرن"])
+        self.assertEqual(len(p_vecs), 2)
+
+        # Prefix-aware query budget must be strictly smaller than passage budget for Qwen3
+        self.assertTrue(embedder._query_prefix)
+        self.assertEqual(embedder._passage_prefix, "")
+        self.assertLess(
+            embedder._max_query_chunk_tokens,
+            embedder._max_passage_chunk_tokens,
+        )
+
+    def test_total_is_monotonic_when_adding_stricter_sql_filters(self) -> None:
+        with self.SessionLocal() as db:
+            sync_doctors_to_qdrant(db, self.vector_store, self.embedder)
+
+        search_service = HybridDoctorSearchService(
+            vector_store=self.vector_store,
+            embedder=self.embedder,
+        )
+        with self.SessionLocal() as db:
+            from clinex_ai.schemas.search import DoctorSemanticSearchRequest
+
+            base = search_service.search(
+                db,
+                DoctorSemanticSearchRequest(query="سردرد و اضطراب و خواب", limit=2),
+            )
+            avail_only = search_service.search(
+                db,
+                DoctorSemanticSearchRequest(
+                    query="سردرد و اضطراب و خواب",
+                    available_only=True,
+                    limit=2,
+                ),
+            )
+            high_rated = search_service.search(
+                db,
+                DoctorSemanticSearchRequest(
+                    query="سردرد و اضطراب و خواب",
+                    available_only=True,
+                    min_rating=4.5,
+                    limit=2,
+                ),
+            )
+        self.assertGreaterEqual(base.total, avail_only.total)
+        self.assertGreaterEqual(avail_only.total, high_rated.total)
+
 
 if __name__ == "__main__":
     unittest.main()

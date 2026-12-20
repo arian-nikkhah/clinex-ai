@@ -135,7 +135,8 @@ class FastEmbedder:
         self._batch_size = batch_size
         self._model: Any = None
         self._chunk_tokenizer: Any = None
-        self._max_chunk_tokens: int | None = None
+        self._max_query_chunk_tokens: int | None = None
+        self._max_passage_chunk_tokens: int | None = None
         self._model_lock = threading.Lock()
         self._dimension: int | None = None
         self._query_prefix, self._passage_prefix = _resolve_prefixes(model_name)
@@ -171,8 +172,23 @@ class FastEmbedder:
         cloned = Tokenizer.from_str(base_tok.to_str())
         cloned.no_truncation()
         cloned.no_padding()
+        query_prefix_tokens = (
+            len(cloned.encode(self._query_prefix, add_special_tokens=False).ids)
+            if self._query_prefix
+            else 0
+        )
+        passage_prefix_tokens = (
+            len(cloned.encode(self._passage_prefix, add_special_tokens=False).ids)
+            if self._passage_prefix
+            else 0
+        )
         self._chunk_tokenizer = cloned
-        self._max_chunk_tokens = max(16, max_len - _TOKEN_SPECIAL_MARGIN)
+        self._max_query_chunk_tokens = max(
+            16, max_len - _TOKEN_SPECIAL_MARGIN - query_prefix_tokens
+        )
+        self._max_passage_chunk_tokens = max(
+            16, max_len - _TOKEN_SPECIAL_MARGIN - passage_prefix_tokens
+        )
 
     @property
     def dimension(self) -> int:
@@ -190,10 +206,14 @@ class FastEmbedder:
         self._dimension = len(sample)
         return self._dimension
 
-    def _chunk_text(self, text: str) -> list[str]:
-        if self._chunk_tokenizer is None or self._max_chunk_tokens is None:
+    def _chunk_text(self, text: str, *, is_query: bool = False) -> list[str]:
+        max_tokens = (
+            self._max_query_chunk_tokens if is_query else self._max_passage_chunk_tokens
+        )
+        if self._chunk_tokenizer is None or max_tokens is None:
             return [text]
-        return chunk_text_with_tokenizer(text, self._chunk_tokenizer, self._max_chunk_tokens)
+        chunks = chunk_text_with_tokenizer(text, self._chunk_tokenizer, max_tokens)
+        return chunks or [text]
 
     def embed_passages(self, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
@@ -203,7 +223,7 @@ class FastEmbedder:
         flat_chunks: list[str] = []
         chunk_slices: list[tuple[int, int]] = []
         for raw_text in texts:
-            chunks = self._chunk_text(raw_text)
+            chunks = self._chunk_text(raw_text, is_query=False)
             start_idx = len(flat_chunks)
             for chunk in chunks:
                 flat_chunks.append(
@@ -227,7 +247,7 @@ class FastEmbedder:
     def embed_query(self, text: str, *, already_cleaned: bool = False) -> list[float]:
         cleaned = text if already_cleaned else clean_text(text)
         model = self._get_model()
-        chunks = self._chunk_text(cleaned)
+        chunks = self._chunk_text(cleaned, is_query=True)
         prepared = [f"{self._query_prefix}{c}" if self._query_prefix else c for c in chunks]
         vectors = [vec.tolist() for vec in model.embed(prepared, batch_size=len(prepared))]
         return _l2_normalize_weighted_mean(vectors)
