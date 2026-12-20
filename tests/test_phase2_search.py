@@ -444,6 +444,35 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
         self.assertGreaterEqual(base.total, avail_only.total)
         self.assertGreaterEqual(avail_only.total, high_rated.total)
 
+    def test_mvp_default_ranking_ignores_availability_and_returns_relevance_ordered_list(
+        self,
+    ) -> None:
+        with self.SessionLocal() as db:
+            sync_doctors_to_qdrant(db, self.vector_store, self.embedder)
+
+        # Default HybridWeights() uses semantic=1.0, rating=0.0, availability=0.0
+        search_service = HybridDoctorSearchService(
+            vector_store=self.vector_store,
+            embedder=self.embedder,
+        )
+        with self.SessionLocal() as db:
+            from clinex_ai.schemas.search import DoctorSemanticSearchRequest
+
+            result = search_service.search(
+                db,
+                DoctorSemanticSearchRequest(query="بیش‌فعالی کودک و عدم تمرکز"),
+            )
+
+        # Returns a multi-doctor list ordered strictly by specialty relevance:
+        # `c-adhd` (rating=0.0, is_available=False) MUST rank #1 for ADHD query!
+        self.assertGreater(len(result.items), 1)
+        self.assertEqual(result.items[0].doctor.external_id, "c-adhd")
+        self.assertEqual(
+            result.items[0].scores.hybrid_score,
+            result.items[0].scores.semantic_score,
+        )
+        self.assertIn("بیشترین همبستگی", result.disclaimer.message_fa)
+
 
 if __name__ == "__main__":
     unittest.main()

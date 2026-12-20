@@ -9,11 +9,11 @@ from clinex_ai.schemas.search import ScoreBreakdown
 
 @dataclass(frozen=True, slots=True)
 class HybridWeights:
-    """Configurable linear weights summing to 1.0."""
+    """Configurable linear weights summing to 1.0 (MVP defaults to pure clinical relevance)."""
 
-    semantic: float = 0.70
-    rating: float = 0.20
-    availability: float = 0.10
+    semantic: float = 1.00
+    rating: float = 0.00
+    availability: float = 0.00
 
     def __post_init__(self) -> None:
         total = self.semantic + self.rating + self.availability

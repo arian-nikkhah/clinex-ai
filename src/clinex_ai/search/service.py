@@ -149,6 +149,7 @@ class HybridDoctorSearchService:
             key=lambda pair: (
                 -pair[0].hybrid_score,
                 -pair[0].semantic_score,
+                -pair[1].rating,
                 -pair[1].review_count,
                 pair[1].id,
             )
