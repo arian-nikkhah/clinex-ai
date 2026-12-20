@@ -92,9 +92,16 @@ class Settings(BaseModel):
 
     # Vector Database & Embeddings (Phase 2)
     qdrant_url: str = Field(default="http://localhost:6333")
+    qdrant_path: str | None = Field(default=None)
     qdrant_api_key: str | None = Field(default=None)
     qdrant_collection_name: str = Field(default="clinex_doctors")
-    embedding_model_name: str = Field(default="intfloat/multilingual-e5-base")
+    embedding_model_name: str = Field(
+        default="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    )
+    hybrid_weight_semantic: float = Field(default=0.70, ge=0.0, le=1.0)
+    hybrid_weight_rating: float = Field(default=0.20, ge=0.0, le=1.0)
+    hybrid_weight_availability: float = Field(default=0.10, ge=0.0, le=1.0)
+    bayesian_prior_weight: int = Field(default=10, ge=1, le=500)
 
     # LLM & Agent Layer (Phase 3)
     llm_provider: Literal["ollama", "openai", "gemini", "custom"] = Field(default="ollama")
@@ -112,7 +119,7 @@ class Settings(BaseModel):
             raise ValueError("api_v1_prefix cannot be empty or '/'.")
         return cleaned
 
-    @field_validator("qdrant_api_key", "llm_api_key", mode="before")
+    @field_validator("qdrant_path", "qdrant_api_key", "llm_api_key", mode="before")
     @classmethod
     def _empty_string_to_none(cls, value: str | None) -> str | None:
         if value is None or (isinstance(value, str) and not value.strip()):
@@ -139,6 +146,16 @@ class Settings(BaseModel):
         if self.db_backend == "mssql" and not url_lower.startswith("mssql"):
             raise ValueError(
                 "database_url scheme must start with 'mssql' when db_backend='mssql'."
+            )
+
+        weight_sum = (
+            self.hybrid_weight_semantic
+            + self.hybrid_weight_rating
+            + self.hybrid_weight_availability
+        )
+        if abs(weight_sum - 1.0) > 1e-6:
+            raise ValueError(
+                "Hybrid ranking weights (semantic + rating + availability) must sum to 1.0."
             )
         return self
 

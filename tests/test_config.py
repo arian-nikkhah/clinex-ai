@@ -60,6 +60,13 @@ class TestSettings(unittest.TestCase):
                 database_url="postgresql+psycopg://clinex:pw@localhost:5432/clinex_ai",
             )
 
+        with self.assertRaises(ValidationError):
+            Settings(
+                hybrid_weight_semantic=0.8,
+                hybrid_weight_rating=0.3,
+                hybrid_weight_availability=0.1,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,78 @@
+"""Transparent Bayesian hybrid ranking formula (Phase 2, Step 3)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from clinex_ai.schemas.search import ScoreBreakdown
+
+
+@dataclass(frozen=True, slots=True)
+class HybridWeights:
+    """Configurable linear weights summing to 1.0."""
+
+    semantic: float = 0.70
+    rating: float = 0.20
+    availability: float = 0.10
+
+    def __post_init__(self) -> None:
+        total = self.semantic + self.rating + self.availability
+        if abs(total - 1.0) > 1e-6:
+            raise ValueError(f"HybridWeights must sum to 1.0, got {total:.6f}.")
+
+
+def clamp_unit(value: float) -> float:
+    """Clamp a floating-point score into `[0.0, 1.0]`."""
+    return max(0.0, min(1.0, value))
+
+
+def compute_bayesian_rating_score(
+    rating: float,
+    review_count: int,
+    *,
+    global_mean: float = 4.7,
+    prior_weight: int = 10,
+) -> float:
+    """Compute a normalized `[0.0, 1.0]` rating quality score using Bayesian smoothing.
+
+    Unrated doctors (`review_count == 0`, `rating == 0.0`) receive a fair neutral prior
+    (`global_mean / 5.0`) instead of being unfairly crushed to zero.
+    """
+    if review_count <= 0:
+        return clamp_unit(global_mean / 5.0)
+    smoothed = (review_count * rating + prior_weight * global_mean) / (
+        review_count + prior_weight
+    )
+    return clamp_unit(smoothed / 5.0)
+
+
+def compute_hybrid_score(
+    *,
+    semantic_similarity: float,
+    rating: float,
+    review_count: int,
+    is_available: bool,
+    weights: HybridWeights,
+    global_mean_rating: float = 4.7,
+    prior_weight: int = 10,
+) -> ScoreBreakdown:
+    """Combine semantic similarity, Bayesian rating quality, and availability."""
+    semantic_score = clamp_unit(semantic_similarity)
+    rating_score = compute_bayesian_rating_score(
+        rating,
+        review_count,
+        global_mean=global_mean_rating,
+        prior_weight=prior_weight,
+    )
+    availability_score = 1.0 if is_available else 0.0
+    hybrid_score = clamp_unit(
+        weights.semantic * semantic_score
+        + weights.rating * rating_score
+        + weights.availability * availability_score
+    )
+    return ScoreBreakdown(
+        semantic_score=round(semantic_score, 4),
+        rating_score=round(rating_score, 4),
+        availability_score=availability_score,
+        hybrid_score=round(hybrid_score, 4),
+    )

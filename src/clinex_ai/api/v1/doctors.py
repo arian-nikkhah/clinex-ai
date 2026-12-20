@@ -6,10 +6,17 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
-from clinex_ai.api.v1.deps import get_doctor_repository
+from clinex_ai.api.v1.deps import get_doctor_repository, get_hybrid_search_service
+from clinex_ai.db.session import get_db
 from clinex_ai.schemas.common import PaginatedResponse
 from clinex_ai.schemas.doctor import DoctorFilterParams, DoctorPublic
+from clinex_ai.schemas.search import (
+    DoctorSemanticSearchRequest,
+    DoctorSemanticSearchResponse,
+)
+from clinex_ai.search.service import HybridDoctorSearchService
 from clinex_ai.services.doctor_service import DoctorRepositoryProtocol
 
 router = APIRouter(prefix="/doctors", tags=["doctors"])
@@ -91,6 +98,20 @@ def list_doctors(
         offset=filters.offset,
         items=items,
     )
+
+
+@router.post(
+    "/search",
+    response_model=DoctorSemanticSearchResponse,
+    summary="Semantic & hybrid ranked doctor matching from layperson symptoms",
+)
+def search_doctors_semantic(
+    payload: DoctorSemanticSearchRequest,
+    db: Annotated[Session, Depends(get_db)],
+    search_service: Annotated[HybridDoctorSearchService, Depends(get_hybrid_search_service)],
+) -> DoctorSemanticSearchResponse:
+    """Match a layperson symptom description semantically and rank with live SQL signals."""
+    return search_service.search(db, payload)
 
 
 @router.get(

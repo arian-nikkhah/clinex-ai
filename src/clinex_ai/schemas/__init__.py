@@ -14,6 +14,12 @@ from clinex_ai.schemas.doctor import (
     DoctorRecord,
 )
 from clinex_ai.schemas.safety import RedFlagAlert, SafetyDisclaimer
+from clinex_ai.schemas.search import (
+    DoctorSearchMatch,
+    DoctorSemanticSearchRequest,
+    DoctorSemanticSearchResponse,
+    ScoreBreakdown,
+)
 from clinex_ai.schemas.session import (
     IntakeSummaryDraft,
     IntakeSummaryRecord,
@@ -34,6 +40,10 @@ __all__ = [
     "DoctorRecord",
     "DoctorPublic",
     "DoctorFilterParams",
+    "DoctorSemanticSearchRequest",
+    "DoctorSearchMatch",
+    "DoctorSemanticSearchResponse",
+    "ScoreBreakdown",
     "RedFlagAlert",
     "SafetyDisclaimer",
     "TriageSessionCreate",

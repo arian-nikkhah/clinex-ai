@@ -12,12 +12,18 @@ from clinex_ai.api.v1.router import api_router
 from clinex_ai.core.config import Settings, get_settings
 from clinex_ai.core.logging import configure_logging
 from clinex_ai.db.session import reset_db_caches
+from clinex_ai.search.vector_store import QdrantVectorStore
 
 
 @asynccontextmanager
 async def _lifespan(application: FastAPI) -> AsyncIterator[None]:
     """Manage application startup and graceful shutdown lifecycle."""
     yield
+    vector_store: QdrantVectorStore | None = getattr(application.state, "vector_store", None)
+    if vector_store is not None:
+        vector_store.close()
+        application.state.vector_store = None
+        application.state.search_service = None
     app_engine: Engine | None = getattr(application.state, "db_engine", None)
     if app_engine is not None:
         app_engine.dispose()
