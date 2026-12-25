@@ -1,5 +1,20 @@
 """Pydantic v2 data contracts and validation standards for Clinex AI."""
 
+from clinex_ai.schemas.clinical import (
+    CleanClinicalCard,
+    ClinicalBridgeCard,
+    ClinicalEdgeSchema,
+    ClinicalNodeSchema,
+    ConfidenceGateResult,
+    DoctorClinicalEnrichment,
+    EmergencyAlertBox,
+    EmergencyLevel,
+    LLMClinicalSignals,
+    MedicationCheckResult,
+    MedicationMention,
+    ReviewStatus,
+    TriageDecision,
+)
 from clinex_ai.schemas.common import (
     BaseSchema,
     HealthResponse,
@@ -48,4 +63,17 @@ __all__ = [
     "TriageSessionPublic",
     "IntakeSummaryDraft",
     "IntakeSummaryRecord",
+    "ReviewStatus",
+    "EmergencyLevel",
+    "CleanClinicalCard",
+    "DoctorClinicalEnrichment",
+    "ClinicalNodeSchema",
+    "ClinicalEdgeSchema",
+    "ClinicalBridgeCard",
+    "MedicationMention",
+    "MedicationCheckResult",
+    "LLMClinicalSignals",
+    "EmergencyAlertBox",
+    "TriageDecision",
+    "ConfidenceGateResult",
 ]

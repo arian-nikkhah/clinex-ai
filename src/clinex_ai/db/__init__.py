@@ -1,7 +1,10 @@
 """Relational database access layer (Phase 1, Step 2)."""
 
 from clinex_ai.db.base import Base
+from clinex_ai.db.migrations import migrate_phase_2_5_schema
 from clinex_ai.db.models import (
+    ClinicalEdge,
+    ClinicalNode,
     Doctor,
     IntakeSummary,
     Specialty,
@@ -25,11 +28,14 @@ __all__ = [
     "TriageSession",
     "TriageMessage",
     "IntakeSummary",
+    "ClinicalNode",
+    "ClinicalEdge",
     "create_db_engine",
     "get_engine",
     "get_session_factory",
     "get_db",
     "get_db_for_factory",
     "init_db",
+    "migrate_phase_2_5_schema",
     "reset_db_caches",
 ]

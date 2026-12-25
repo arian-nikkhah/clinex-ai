@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field, field_validator
 
+from clinex_ai.schemas.clinical import (
+    ConfidenceGateResult,
+    MedicationCheckResult,
+    TriageDecision,
+)
 from clinex_ai.schemas.common import BaseSchema, normalize_text, validate_slug
 from clinex_ai.schemas.doctor import DoctorPublic
 from clinex_ai.schemas.safety import SafetyDisclaimer
@@ -68,12 +75,24 @@ class DoctorSearchMatch(BaseSchema):
 
     doctor: DoctorPublic
     scores: ScoreBreakdown
+    match_rationale_fa: str | None = Field(
+        default=None,
+        description="Non-diagnostic evidence-only rationale citing the doctor's profile.",
+    )
 
 
 class DoctorSemanticSearchResponse(BaseSchema):
-    """Response payload for semantic & hybrid doctor matching (includes safety disclaimer)."""
+    """Response payload for semantic & hybrid doctor matching (includes safety & triage info)."""
 
     query: str
+    normalized_query: str | None = None
     total: int = Field(ge=0)
+    emergency_level: Literal[0, 1, 2, 3] = 0
+    triage: TriageDecision | None = None
+    medication_check: MedicationCheckResult | None = None
+    confidence_gate: ConfidenceGateResult | None = None
+    fail_open_triggered: bool = False
+    is_out_of_domain: bool = False
+    out_of_domain_notice_fa: str | None = None
     disclaimer: SafetyDisclaimer = Field(default_factory=SafetyDisclaimer)
     items: list[DoctorSearchMatch]

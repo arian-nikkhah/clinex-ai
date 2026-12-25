@@ -90,11 +90,13 @@ class Settings(BaseModel):
     )
     db_echo: bool = Field(default=False)
 
-    # Vector Database & Embeddings (Phase 2)
+    # Vector Database & Embeddings (Phase 2 & 2.5)
     qdrant_url: str = Field(default="http://localhost:6333")
     qdrant_path: str | None = Field(default=None)
-    qdrant_api_key: str | None = Field(default=None)
+    qdrant_api_key: str | None = Field(default=None, repr=False)
     qdrant_collection_name: str = Field(default="clinex_doctors")
+    qdrant_doctors_alias: str = Field(default="clinex_doctors_active")
+    qdrant_bridges_alias: str = Field(default="clinex_bridges_active")
     embedding_model_name: str = Field(
         default="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     )
@@ -104,11 +106,24 @@ class Settings(BaseModel):
     bayesian_prior_weight: int = Field(default=10, ge=1, le=500)
     unrated_rating_prior: float = Field(default=4.3, ge=0.0, le=5.0)
 
-    # LLM & Agent Layer (Phase 3)
-    llm_provider: Literal["ollama", "openai", "gemini", "custom"] = Field(default="ollama")
+    # Online LLM, GapGPT Gateway & Confidence Gate (Phase 2.5 / Phase 3)
+    llm_provider: Literal["gapgpt", "ollama", "openai", "gemini", "custom"] = Field(
+        default="gapgpt"
+    )
     llm_base_url: str = Field(default="http://localhost:11434")
-    llm_api_key: str | None = Field(default=None)
+    llm_api_key: str | None = Field(default=None, repr=False)
     llm_model_name: str = Field(default="qwen2.5:7b")
+
+    gapgpt_base_url: str = Field(default="https://api.gapgpt.ir/v1")
+    gapgpt_api_key: str | None = Field(default=None, repr=False)
+    llm_offline_model: str = Field(default="gpt-6.1-terra")
+    llm_online_model: str = Field(default="gpt-6-luna")
+    llm_judge_model: str = Field(default="gemini-3.5-flash-lite")
+    embedding_model: str = Field(default="gemini-embedding-2")
+
+    online_llm_timeout_ms: int = Field(default=750, ge=100, le=30000)
+    confidence_gate_min_score: float = Field(default=0.55, ge=0.0, le=1.0)
+    confidence_gate_specialty_margin: float = Field(default=0.06, ge=0.0, le=1.0)
 
     @field_validator("api_v1_prefix")
     @classmethod
@@ -120,7 +135,9 @@ class Settings(BaseModel):
             raise ValueError("api_v1_prefix cannot be empty or '/'.")
         return cleaned
 
-    @field_validator("qdrant_path", "qdrant_api_key", "llm_api_key", mode="before")
+    @field_validator(
+        "qdrant_path", "qdrant_api_key", "llm_api_key", "gapgpt_api_key", mode="before"
+    )
     @classmethod
     def _empty_string_to_none(cls, value: str | None) -> str | None:
         if value is None or (isinstance(value, str) and not value.strip()):

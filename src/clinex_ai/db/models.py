@@ -52,6 +52,9 @@ class Specialty(Base):
     slug: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     name_fa: Mapped[str] = mapped_column(Unicode(120), nullable=False)
     name_en: Mapped[str] = mapped_column(Unicode(120), nullable=False)
+    category: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, default="neuro_psych", server_default=sa.text("'neuro_psych'")
+    )
     description: Mapped[str | None] = mapped_column(UnicodeTextVariant, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
@@ -109,6 +112,9 @@ class Doctor(Base):
     is_available: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()
     )
+    is_online: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     source_platform: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
@@ -117,6 +123,9 @@ class Doctor(Base):
     )
     profile_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column(JSONVariant, nullable=True)
+    # Phase 2.5 cleaned clinical card & enrichment provenance
+    clinical_card_json: Mapped[dict[str, Any] | None] = mapped_column(JSONVariant, nullable=True)
+    enrichment_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Phase 2 vector-sync tracking (Qdrant idempotent re-indexing)
     bio_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     embedded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -335,3 +344,73 @@ class IntakeSummary(Base):
     )
 
     session: Mapped[TriageSession] = relationship(back_populates="intake_summary")
+
+
+class ClinicalNode(Base):
+    """Graph-ready clinical knowledge entity (portable to Neo4j without schema rewrite)."""
+
+    __tablename__ = "clinical_nodes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    node_key: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    node_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    label_en: Mapped[str] = mapped_column(Unicode(255), nullable=False)
+    label_fa: Mapped[str | None] = mapped_column(Unicode(255), nullable=True)
+    canonical_ids_json: Mapped[dict[str, str]] = mapped_column(
+        JSONVariant, nullable=False, default=dict, server_default=sa.text("'{}'")
+    )
+    source_provenance: Mapped[str] = mapped_column(String(255), nullable=False)
+    license_tag: Mapped[str] = mapped_column(String(128), nullable=False)
+    review_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="pending_clinical_review",
+        server_default=sa.text("'pending_clinical_review'"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
+    )
+
+
+class ClinicalEdge(Base):
+    """Graph-ready directed clinical relationship between two ClinicalNode records."""
+
+    __tablename__ = "clinical_edges"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_node_id",
+            "target_node_id",
+            "relation_type",
+            name="uq_clinical_edges_src_tgt_rel",
+        ),
+        CheckConstraint("weight >= 0.0 AND weight <= 1.0", name="edge_weight_range"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source_node_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("clinical_nodes.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    target_node_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("clinical_nodes.id", ondelete="NO ACTION"),
+        nullable=False,
+        index=True,
+    )
+    relation_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    weight: Mapped[float] = mapped_column(
+        Float, nullable=False, default=1.0, server_default=sa.text("1")
+    )
+    source_provenance: Mapped[str] = mapped_column(String(255), nullable=False)
+    license_tag: Mapped[str] = mapped_column(String(128), nullable=False)
+    review_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="pending_clinical_review",
+        server_default=sa.text("'pending_clinical_review'"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
+    )

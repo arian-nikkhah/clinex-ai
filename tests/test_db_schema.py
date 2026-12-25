@@ -63,6 +63,8 @@ class TestRelationalSchema(unittest.TestCase):
                 "triage_sessions",
                 "triage_messages",
                 "intake_summaries",
+                "clinical_nodes",
+                "clinical_edges",
             },
         )
 

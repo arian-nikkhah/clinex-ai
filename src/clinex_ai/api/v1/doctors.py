@@ -40,6 +40,10 @@ def parse_doctor_filters(
         bool,
         Query(description="When true, return only currently available doctors."),
     ] = False,
+    online_only: Annotated[
+        bool,
+        Query(description="When true, return only instant-consult online doctors."),
+    ] = False,
     q: Annotated[
         str | None,
         Query(max_length=200, description="Optional keyword search across doctor name and bio."),
@@ -67,6 +71,7 @@ def parse_doctor_filters(
             specialty_slug=specialty_slug,
             min_rating=min_rating,
             available_only=available_only,
+            online_only=online_only,
             q=q,
             sort_by=sort_by,
             sort_order=sort_order,

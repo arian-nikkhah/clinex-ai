@@ -54,6 +54,9 @@ class SQLAlchemyDoctorRepository:
         if filters.available_only:
             conditions.append(Doctor.is_available.is_(True))
 
+        if filters.online_only:
+            conditions.append(Doctor.is_online.is_(True))
+
         if filters.q is not None:
             zwnj_space_query = filters.q.replace("\u200c", " ")
             space_pattern = f"%{_escape_like(zwnj_space_query)}%"
