@@ -268,7 +268,7 @@ def extract_signals_with_llm(
     raw_text: str,
     llm: LLMProvider,
     *,
-    timeout_seconds: float = 0.75,
+    timeout_seconds: float = 10.0,
 ) -> tuple[LLMClinicalSignals, bool]:
     """Extract the 5 objective signals via online LLM with strict timeout & Fail-Open fallback.
 

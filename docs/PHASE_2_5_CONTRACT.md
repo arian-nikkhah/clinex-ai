@@ -13,7 +13,7 @@ Configured exclusively via local `.env` (verified gitignored) and loaded through
 | Role | Env Variable | Verified Active Model ID | Family | Live Smoke Latency |
 | :--- | :--- | :--- | :--- | :---: |
 | Offline Cleaning & Enrichment | `LLM_OFFLINE_MODEL` | `gpt-6.1-terra` | OpenAI | `2877 ms` |
-| Online Signal Extractor & Reasoner | `LLM_ONLINE_MODEL` | `gpt-6-luna` | OpenAI | `1553 ms` (guarded by `750ms` Fail-Open) |
+| Online Signal Extractor & Reasoner | `LLM_ONLINE_MODEL` | `gpt-6-luna` | OpenAI | `1553 ms` smoke / `4477 ms` avg live (guarded by `10000ms` Fail-Open) |
 | Silver-Standard Judge / Labeler | `LLM_JUDGE_MODEL` | `gemini-3.5-flash-lite` | Google (distinct family) | `2380 ms` |
 | Dense Multilingual Embeddings | `EMBEDDING_MODEL` | `gemini-embedding-2` (`3072-dim`) | Google | `2185 ms` |
 
@@ -47,7 +47,7 @@ Configured exclusively via local `.env` (verified gitignored) and loaded through
   - **Level 2 (Urgent — Immediate Doctor):** Online priority flip (`0.65 * semantic + (0.35 if is_online and semantic >= 0.50 else 0.0)`) so an online `7/10` doctor (`0.805`) outranks an offline `9/10` doctor (`0.585`) while an irrelevant online doctor below the `0.50` quality floor (`0.45 -> 0.2925`) can never overtake an above-floor offline specialist.
   - **Level 3 (Acute — Active Emergency):** Same online priority flip as Level 2 + lightweight non-blocking `115 / 123` alert banner.
 
-### 3.4 Five-Condition Confidence Gate & `750ms` Fail-Open (`src/clinex_ai/search/confidence_gate.py`)
+### 3.4 Five-Condition Confidence Gate & Configurable Fail-Open (`src/clinex_ai/search/confidence_gate.py`)
 Triggers online LLM assistance ONLY when at least one deterministic condition fires:
 1. Initial top retrieval score falls below `CONFIDENCE_GATE_MIN_SCORE`;
 2. Top specialty scores are tied / ambiguous (`margin < CONFIDENCE_GATE_SPECIALTY_MARGIN`);
@@ -55,7 +55,7 @@ Triggers online LLM assistance ONLY when at least one deterministic condition fi
 4. Ambiguous medication mention detected;
 5. Level 1 soft warning signs detected.
 
-Any online LLM call exceeding `ONLINE_LLM_TIMEOUT_MS` (`750ms`) or raising a network/gateway error **fails open** cleanly to the fast deterministic baseline with zero HTTP error.
+Any online LLM call exceeding `ONLINE_LLM_TIMEOUT_MS` (configured at **`10000ms`** for cloud GapGPT p99 latency; reducible to `750ms` for future self-hosted local GPU) or raising a network/gateway error **fails open** cleanly to the fast deterministic baseline with zero HTTP error.
 
 ---
 
@@ -75,18 +75,27 @@ Any online LLM call exceeding `ONLINE_LLM_TIMEOUT_MS` (`750ms`) or raising a net
 - **Dataset Split:** `55` total cases (`37` real `PerMedCQA` [67.3%] + `18` targeted synthetic [32.7%]) labeled via Dual-Family Silver Standard (`gpt-6.1-terra` [OpenAI] + `gemini-3.5-flash-lite` [Google]) and split 50/50 into `eval/validation_set.json` (`28`) and locked `eval/holdout_test_set.json` (`27`: `18` real + `9` synthetic).
 - **Dual-Family Silver Standard Agreement:** `83.64%` specialty agreement, `83.64%` emergency-level agreement.
 
-| Metric (Locked Hold-out Test, `n=27`) | Result |
-| :--- | :---: |
-| Specialty Routing Top-1 Accuracy | **`85.19%`** |
-| Specialty Routing Top-2 Accuracy | **`85.19%`** |
-| 4-Level Emergency Triage Accuracy (Overall / Synthetic Edge Cases) | **`92.59%`** (`25/27`) / **`100.0%`** (`9/9`) |
-| Persian Colloquial Hyperbole False-Urgent Rate | **`0.0%`** |
-| Controlled Fixture Online Priority Flip (Level 0 offline `9/10` -> Level 2 online `7/10`) | **PASS (`true`)** |
-| Medication Auto-Mutation Rate (Zero-Assumption Policy) | **`0.0%`** |
-| Medication Mandatory Patient Confirmation Rate (`requires_confirmation=True`) | **`100.0%`** |
-| Non-Diagnostic / Non-Prescriptive Violations | **`0`** |
-| Confidence Gate Escalations / Graceful `<750ms` Fail-Open Fallbacks | `23 / 23` (`0` HTTP errors) |
-| End-to-End Average Latency (Live GapGPT `gemini-embedding-2` + `750ms` Fail-Open) | `4012.9 ms` |
+| Metric (Locked Hold-out Test, `n=27`) | `750ms` Budget (Baseline Fail-Open) | `10000ms` Budget (Live `gpt-6-luna` Active) |
+| :--- | :---: | :---: |
+| Confidence Gate Escalations / Live LLM Completed | `23` / `0` (`0%`) | `23` / **`21`** (**`91.3%`**) |
+| Graceful Fail-Open Fallbacks (`0` HTTP errors) | `23 / 23` | **`2 / 23`** |
+| Specialty Routing Top-1 Accuracy | **`85.19%`** | `77.78%` |
+| Specialty Routing Top-2 Accuracy | **`85.19%`** | **`85.19%`** |
+| 4-Level Emergency Triage Accuracy (Overall / Synthetic) | **`92.59%`** / **`100.0%`** | **`92.59%`** / **`100.0%`** |
+| Persian Colloquial Hyperbole False-Urgent Rate | **`0.0%`** | **`0.0%`** |
+| Controlled Fixture Online Priority Flip (L0 -> L2) | **PASS (`true`)** | **PASS (`true`)** |
+| Medication Auto-Mutation / Mandatory Confirmation Rate | **`0.0%`** / **`100.0%`** | **`0.0%`** / **`100.0%`** |
+| Non-Diagnostic / Non-Prescriptive Violations | **`0`** | **`0`** |
+| End-to-End Average Latency (Live GapGPT) | `4012.9 ms` | `12539.3 ms` |
+
+### Live FastAPI HTTP End-to-End Verification (`POST /api/v1/doctors/search`, `ONLINE_LLM_TIMEOUT_MS=10000`)
+All `6 / 6` live clinical scenarios returned **`HTTP 200`** with **`fail_open_triggered = false`**:
+- `L0_HYPERBOLE` -> `lvl=0`, `flipped=false`, `alert115=false`, Top-1 Neurology
+- `L1_SOFT_DEP` -> `lvl=1`, `soft_screening_questions=2`, Top-1 Psychology
+- `L2_URGENT_PANIC` -> `lvl=2`, `flipped=true`, `alert115=false`, Top-1 Psychology
+- `L3_ACUTE_STROKE` -> `lvl=3`, `flipped=true`, non-blocking `115/123` alert active, Top-1 Neurology
+- `DRUG_ZERO_ASSUMP` -> `Sertraline` + `Adalimumab` (`هومیرا`, NOT `Humalog`), `100%` `requires_confirmation=true` & `dose_needed=true`
+- `MULTIHOP_ADHD` -> `lvl=0`, Top-1 Psychiatry (`دکتر داود امینی`)
 
 ### Before vs. After Phase 2.5 Qualitative Leap (Live 291-Doctor Qdrant v2)
 - **Heavy Persian Typos (`مگیرن شدیید و صردرد و ثرگیجه درام` & `اصطراب شدید و بیخوابی درام`):** Score drop reduced from **`73%–90%`** (Phase 2 `MiniLM`) to **`0.0%`** (Top-3 doctors and scores `100%` identical to clean queries: `0.6656 / 0.6580 / 0.6306` and `0.6129 / 0.5662 / 0.5649`).

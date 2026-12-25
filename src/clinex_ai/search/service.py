@@ -83,7 +83,7 @@ class HybridDoctorSearchService:
         online_llm: LLMProvider | None = None,
         medication_engine: MedicationAwarenessEngine | None = None,
         spell_shield: GeneralSpellShield | None = None,
-        online_llm_timeout_seconds: float = 0.75,
+        online_llm_timeout_seconds: float = 10.0,
         confidence_gate_min_score: float = 0.55,
         confidence_gate_specialty_margin: float = 0.06,
         doctors_alias: str | None = None,
@@ -223,7 +223,7 @@ class HybridDoctorSearchService:
             specialty_margin_threshold=self._gate_specialty_margin,
         )
 
-        # 6. Conditional online LLM extraction under strict 750ms Fail-Open timeout
+        # 6. Conditional online LLM extraction under configured Fail-Open timeout budget
         fail_open_triggered = False
         active_signals = det_signals
         if gate_result.escalate_to_llm and self._online_llm is not None:

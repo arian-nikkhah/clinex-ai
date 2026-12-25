@@ -121,7 +121,7 @@ class Settings(BaseModel):
     llm_judge_model: str = Field(default="gemini-3.5-flash-lite")
     embedding_model: str = Field(default="gemini-embedding-2")
 
-    online_llm_timeout_ms: int = Field(default=750, ge=100, le=30000)
+    online_llm_timeout_ms: int = Field(default=10000, ge=100, le=30000)
     confidence_gate_min_score: float = Field(default=0.55, ge=0.0, le=1.0)
     confidence_gate_specialty_margin: float = Field(default=0.06, ge=0.0, le=1.0)
 
