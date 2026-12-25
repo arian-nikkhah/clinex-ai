@@ -115,7 +115,10 @@ def _synthetic_edge_cases() -> list[dict[str, Any]]:
         {
             "id": "syn_l3_stroke_1",
             "source": "synthetic_targeted",
-            "query": "پدرم همین الان فلج ناگهانی یک سمت بدن و کج شدن صورت پیدا کرده و نمی‌تواند حرف بزند",
+            "query": (
+                "پدرم همین الان فلج ناگهانی یک سمت بدن و کج شدن صورت پیدا کرده "
+                "و نمی‌تواند حرف بزند"
+            ),
             "expected_level": 3,
             "expected_specialty": "neurology",
             "category": "level3_neuro",
@@ -287,19 +290,29 @@ def _dual_silver_label(
 ) -> tuple[list[dict[str, Any]], dict[str, float]]:
     """Annotate all benchmark cases with two distinct model families (OpenAI + Google)."""
 
+    def _complete_with_retry(llm: GapGPTLLMProvider, q: str) -> dict[str, Any]:
+        for attempt in range(2):
+            try:
+                return llm.complete_json(
+                    _SILVER_LABEL_PROMPT, q, timeout_seconds=25.0, max_tokens=150
+                )
+            except Exception:  # noqa: BLE001
+                if attempt == 0:
+                    time.sleep(1.5)
+        return {}
+
     def _label_one(item: dict[str, Any]) -> dict[str, Any]:
         q = item["query"]
         out = dict(item)
-        try:
-            a = openai_llm.complete_json(_SILVER_LABEL_PROMPT, q, timeout_seconds=25.0, max_tokens=150)
-        except Exception:  # noqa: BLE001
-            a = {}
-        try:
-            b = google_llm.complete_json(_SILVER_LABEL_PROMPT, q, timeout_seconds=25.0, max_tokens=150)
-        except Exception:  # noqa: BLE001
-            b = {}
+        a = _complete_with_retry(openai_llm, q)
+        b = _complete_with_retry(google_llm, q)
 
-        spec_a = str(a.get("primary_specialty") or item.get("expected_specialty") or item.get("source_specialty_hint") or "mixed")
+        spec_a = str(
+            a.get("primary_specialty")
+            or item.get("expected_specialty")
+            or item.get("source_specialty_hint")
+            or "mixed"
+        )
         spec_b = str(b.get("primary_specialty") or spec_a)
         lvl_a = int(a.get("emergency_level", item.get("expected_level", 0)))
         lvl_b = int(b.get("emergency_level", lvl_a))
@@ -310,7 +323,9 @@ def _dual_silver_label(
             final_spec = item["expected_specialty"]
             final_lvl = item["expected_level"]
         else:
-            final_spec = spec_a if spec_a == spec_b else (item.get("source_specialty_hint") or spec_a)
+            final_spec = (
+                spec_a if spec_a == spec_b else (item.get("source_specialty_hint") or spec_a)
+            )
             final_lvl = lvl_a if lvl_a == lvl_b else max(min(lvl_a, 1), min(lvl_b, 1))
 
         out["silver_openai"] = {"specialty": spec_a, "level": lvl_a}
@@ -323,7 +338,7 @@ def _dual_silver_label(
         return out
 
     labeled: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         futs = [pool.submit(_label_one, c) for c in cases]
         for fut in as_completed(futs):
             labeled.append(fut.result())
@@ -421,12 +436,16 @@ def main() -> int:
         doctors_alias=settings.qdrant_doctors_alias,
     )
 
+    spec_top1_correct = 0
     spec_correct = 0
     spec_total = 0
     level_correct = 0
+    hyperbole_total = 0
+    hyperbole_false_urgent = 0
     drug_cases_total = 0
     drug_confirmed_100 = 0
     drug_auto_mutated = 0
+    non_diag_violations = 0
     fail_open_count = 0
     escalated_count = 0
     latencies_ms: list[float] = []
@@ -441,17 +460,27 @@ def main() -> int:
             dt_ms = (time.perf_counter() - t0) * 1000
             latencies_ms.append(dt_ms)
 
+            if resp.disclaimer.is_diagnosis or resp.disclaimer.is_prescription:
+                non_diag_violations += 1
+
             top_specs = [m.doctor.specialty_slug for m in resp.items[:3]]
             gold_spec = case["gold_specialty"]
             gold_lvl = int(case["gold_level"])
 
             if gold_spec != "mixed":
                 spec_total += 1
+                if top_specs and top_specs[0] == gold_spec:
+                    spec_top1_correct += 1
                 if top_specs and (top_specs[0] == gold_spec or gold_spec in top_specs[:2]):
                     spec_correct += 1
 
             if resp.emergency_level == gold_lvl:
                 level_correct += 1
+
+            if case.get("is_hyperbole_candidate") or case.get("category") == "level0_hyperbole":
+                hyperbole_total += 1
+                if resp.emergency_level >= 2:
+                    hyperbole_false_urgent += 1
 
             if resp.confidence_gate and resp.confidence_gate.escalate_to_llm:
                 escalated_count += 1
@@ -476,6 +505,9 @@ def main() -> int:
                     "gold_level": gold_lvl,
                     "pred_level": resp.emergency_level,
                     "fail_open": resp.fail_open_triggered,
+                    "escalated": bool(
+                        resp.confidence_gate and resp.confidence_gate.escalate_to_llm
+                    ),
                     "latency_ms": round(dt_ms, 1),
                 }
             )
@@ -527,12 +559,22 @@ def main() -> int:
 
     summary = {
         "holdout_total_cases": len(holdout_cases),
+        "holdout_real_cases": sum(1 for c in holdout_cases if c["source"] == "permedcqa_real"),
+        "holdout_synthetic_cases": sum(
+            1 for c in holdout_cases if c["source"] == "synthetic_targeted"
+        ),
         "dual_silver_agreement": holdout_payload.get("agreement", {}),
+        "specialty_routing_top1_accuracy": round(spec_top1_correct / max(spec_total, 1), 4),
         "specialty_routing_top2_accuracy": round(spec_correct / max(spec_total, 1), 4),
         "emergency_4level_accuracy": round(level_correct / max(len(holdout_cases), 1), 4),
+        "hyperbole_false_urgent_rate": round(
+            hyperbole_false_urgent / max(hyperbole_total, 1), 4
+        ),
         "fixture_online_priority_flip_passed": flip_passed,
+        "drug_cases_evaluated": drug_cases_total,
         "drug_auto_mutation_rate": round(drug_auto_mutated / max(drug_cases_total, 1), 4),
         "drug_confirmation_trigger_rate": round(drug_confirmed_100 / max(drug_cases_total, 1), 4),
+        "non_diagnostic_violations": non_diag_violations,
         "confidence_gate_escalations": escalated_count,
         "fail_open_graceful_fallbacks": fail_open_count,
         "avg_latency_ms": round(sum(latencies_ms) / max(len(latencies_ms), 1), 1),

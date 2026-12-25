@@ -44,7 +44,7 @@ Configured exclusively via local `.env` (verified gitignored) and loaded through
 - **Part B (Deterministic Python Rule Engine — `pending_clinical_review`):**
   - **Level 0 (Routine):** Pure clinical specialty relevance ordering (`9/10` offline beats `7/10` online).
   - **Level 1 (Soft Screening):** Warm, empathetic 1–2 clarifying questions.
-  - **Level 2 (Urgent — Immediate Doctor):** Online priority flip (`7/10` online beats `9/10` offline, subject to minimum quality floor `>= 0.35`).
+  - **Level 2 (Urgent — Immediate Doctor):** Online priority flip (`0.65 * semantic + (0.35 if is_online and semantic >= 0.50 else 0.0)`) so an online `7/10` doctor (`0.805`) outranks an offline `9/10` doctor (`0.585`) while an irrelevant online doctor below the `0.50` quality floor (`0.45 -> 0.2925`) can never overtake an above-floor offline specialist.
   - **Level 3 (Acute — Active Emergency):** Same online priority flip as Level 2 + lightweight non-blocking `115 / 123` alert banner.
 
 ### 3.4 Five-Condition Confidence Gate & `750ms` Fail-Open (`src/clinex_ai/search/confidence_gate.py`)
@@ -56,3 +56,38 @@ Triggers online LLM assistance ONLY when at least one deterministic condition fi
 5. Level 1 soft warning signs detected.
 
 Any online LLM call exceeding `ONLINE_LLM_TIMEOUT_MS` (`750ms`) or raising a network/gateway error **fails open** cleanly to the fast deterministic baseline with zero HTTP error.
+
+---
+
+## 4. Offline Enrichment & Qdrant v2 Indexing Verification
+
+- **Doctors Enriched (`gpt-6.1-terra`):** `291 / 291` (`reused_cached = 123`, `newly_enriched_llm = 168`, `fallback_deterministic = 0`).
+- **Admin/Contact Noise Leakage Audit:** `0 / 291` phone numbers or clinic contact strings present in searchable `clinical_bio_clean` vector text (moved strictly to non-searchable Qdrant payload).
+- **Qdrant v2 Collections & Aliases (`gemini-embedding-2`, `3072-dim`):**
+  - `clinex_doctors_active` -> `clinex_doctors_v2` (`291` points, 4-leg hybrid: `bio_dense`, `bridge_dense`, `lexical_bm25`, `phonetic_ngram`).
+  - `clinex_bridges_active` -> `clinex_bridges_v1` (`18` curated bridge cards; `75` SQL nodes, `110` SQL edges, all tagged `pending_clinical_review`).
+- **CPU Medication Lexicon:** `5,975` native entries loaded from `Iran_FDA_1400`, `medicine_ds_persian`, `WHO_ATC`, and `PersianMedQA/dictionary/medications.xlsx`.
+
+---
+
+## 5. Hybrid 70/30 Hold-out Benchmark Results (`eval/holdout_benchmark_report.json`)
+
+- **Dataset Split:** `55` total cases (`37` real `PerMedCQA` [67.3%] + `18` targeted synthetic [32.7%]) labeled via Dual-Family Silver Standard (`gpt-6.1-terra` [OpenAI] + `gemini-3.5-flash-lite` [Google]) and split 50/50 into `eval/validation_set.json` (`28`) and locked `eval/holdout_test_set.json` (`27`: `18` real + `9` synthetic).
+- **Dual-Family Silver Standard Agreement:** `83.64%` specialty agreement, `83.64%` emergency-level agreement.
+
+| Metric (Locked Hold-out Test, `n=27`) | Result |
+| :--- | :---: |
+| Specialty Routing Top-1 Accuracy | **`85.19%`** |
+| Specialty Routing Top-2 Accuracy | **`85.19%`** |
+| 4-Level Emergency Triage Accuracy (Overall / Synthetic Edge Cases) | **`92.59%`** (`25/27`) / **`100.0%`** (`9/9`) |
+| Persian Colloquial Hyperbole False-Urgent Rate | **`0.0%`** |
+| Controlled Fixture Online Priority Flip (Level 0 offline `9/10` -> Level 2 online `7/10`) | **PASS (`true`)** |
+| Medication Auto-Mutation Rate (Zero-Assumption Policy) | **`0.0%`** |
+| Medication Mandatory Patient Confirmation Rate (`requires_confirmation=True`) | **`100.0%`** |
+| Non-Diagnostic / Non-Prescriptive Violations | **`0`** |
+| Confidence Gate Escalations / Graceful `<750ms` Fail-Open Fallbacks | `23 / 23` (`0` HTTP errors) |
+| End-to-End Average Latency (Live GapGPT `gemini-embedding-2` + `750ms` Fail-Open) | `4012.9 ms` |
+
+### Before vs. After Phase 2.5 Qualitative Leap (Live 291-Doctor Qdrant v2)
+- **Heavy Persian Typos (`مگیرن شدیید و صردرد و ثرگیجه درام` & `اصطراب شدید و بیخوابی درام`):** Score drop reduced from **`73%–90%`** (Phase 2 `MiniLM`) to **`0.0%`** (Top-3 doctors and scores `100%` identical to clean queries: `0.6656 / 0.6580 / 0.6306` and `0.6129 / 0.5662 / 0.5649`).
+- **Multi-Hop Clinical Reasoning (ADHD ↔ Dopamine focus query):** Top-1 semantic match jumped **>3.1x** from **`0.2033`** (Phase 2 `MiniLM`) to **`0.6306`** (Psychiatry Top-1, Psychology Top-2 `0.6171`, Psychiatry Top-3 `0.6152`).

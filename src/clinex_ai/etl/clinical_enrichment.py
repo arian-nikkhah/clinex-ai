@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
@@ -146,15 +147,21 @@ def enrich_single_doctor(
         f"Cleaned Biography:\n{clinical_bio[:2500]}"
     )
 
-    try:
-        parsed = llm.complete_json(
-            _ENRICHMENT_SYSTEM_PROMPT,
-            user_prompt,
-            timeout_seconds=timeout_seconds,
-            max_tokens=700,
-            temperature=0.0,
-        )
-    except Exception:  # noqa: BLE001
+    parsed: dict[str, Any] | None = None
+    for attempt in range(3):
+        try:
+            parsed = llm.complete_json(
+                _ENRICHMENT_SYSTEM_PROMPT,
+                user_prompt,
+                timeout_seconds=timeout_seconds,
+                max_tokens=700,
+                temperature=0.0,
+            )
+            break
+        except Exception:  # noqa: BLE001
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+    if parsed is None:
         return build_deterministic_enrichment(doctor)
 
     card = CleanClinicalCard(

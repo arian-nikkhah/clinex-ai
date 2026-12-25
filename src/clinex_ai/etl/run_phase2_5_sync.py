@@ -71,7 +71,7 @@ def main() -> int:
             db,
             offline_llm,
             cache_path=cache_path,
-            max_workers=8,
+            max_workers=4,
             force=False,
         )
     print("[ENRICH] Stats:", json.dumps(enrich_stats, ensure_ascii=False), flush=True)

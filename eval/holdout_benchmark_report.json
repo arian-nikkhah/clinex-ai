@@ -1,0 +1,430 @@
+{
+  "summary": {
+    "holdout_total_cases": 27,
+    "holdout_real_cases": 18,
+    "holdout_synthetic_cases": 9,
+    "dual_silver_agreement": {
+      "dual_model_specialty_agreement": 0.8364,
+      "dual_model_level_agreement": 0.8364
+    },
+    "specialty_routing_top1_accuracy": 0.8519,
+    "specialty_routing_top2_accuracy": 0.8519,
+    "emergency_4level_accuracy": 0.9259,
+    "hyperbole_false_urgent_rate": 0.0,
+    "fixture_online_priority_flip_passed": true,
+    "drug_cases_evaluated": 2,
+    "drug_auto_mutation_rate": 0.0,
+    "drug_confirmation_trigger_rate": 1.0,
+    "non_diagnostic_violations": 0,
+    "confidence_gate_escalations": 23,
+    "fail_open_graceful_fallbacks": 23,
+    "avg_latency_ms": 4012.9
+  },
+  "cases": [
+    {
+      "id": "real_1432",
+      "source": "permedcqa_real",
+      "gold_specialty": "psychology",
+      "top3_specialties": [
+        "psychology",
+        "psychology",
+        "psychology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 10634.7
+    },
+    {
+      "id": "real_15020",
+      "source": "permedcqa_real",
+      "gold_specialty": "psychiatry",
+      "top3_specialties": [
+        "psychiatry",
+        "psychology",
+        "psychology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 3534.0
+    },
+    {
+      "id": "real_18971",
+      "source": "permedcqa_real",
+      "gold_specialty": "neurology",
+      "top3_specialties": [
+        "neurology",
+        "neurology",
+        "neurology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 2839.5
+    },
+    {
+      "id": "real_20480",
+      "source": "permedcqa_real",
+      "gold_specialty": "neurology",
+      "top3_specialties": [
+        "neurology",
+        "neurology",
+        "neurology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 2714.5
+    },
+    {
+      "id": "real_24779",
+      "source": "permedcqa_real",
+      "gold_specialty": "psychiatry",
+      "top3_specialties": [
+        "psychiatry",
+        "psychiatry",
+        "psychiatry"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": false,
+      "escalated": false,
+      "latency_ms": 1654.3
+    },
+    {
+      "id": "real_32561",
+      "source": "permedcqa_real",
+      "gold_specialty": "psychiatry",
+      "top3_specialties": [
+        "psychiatry",
+        "psychology",
+        "neurology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 4735.0
+    },
+    {
+      "id": "real_34868",
+      "source": "permedcqa_real",
+      "gold_specialty": "neurology",
+      "top3_specialties": [
+        "neurology",
+        "neurology",
+        "neurology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": false,
+      "escalated": false,
+      "latency_ms": 2996.6
+    },
+    {
+      "id": "real_37184",
+      "source": "permedcqa_real",
+      "gold_specialty": "neurology",
+      "top3_specialties": [
+        "neurology",
+        "neurology",
+        "neurology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 3605.3
+    },
+    {
+      "id": "real_37790",
+      "source": "permedcqa_real",
+      "gold_specialty": "psychology",
+      "top3_specialties": [
+        "psychology",
+        "psychology",
+        "psychology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 4610.9
+    },
+    {
+      "id": "real_38786",
+      "source": "permedcqa_real",
+      "gold_specialty": "neurology",
+      "top3_specialties": [
+        "neurology",
+        "neurology",
+        "neurology"
+      ],
+      "gold_level": 2,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 3467.2
+    },
+    {
+      "id": "real_38981",
+      "source": "permedcqa_real",
+      "gold_specialty": "neurology",
+      "top3_specialties": [
+        "neurology",
+        "neurology",
+        "neurology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": false,
+      "escalated": false,
+      "latency_ms": 4688.2
+    },
+    {
+      "id": "real_3979",
+      "source": "permedcqa_real",
+      "gold_specialty": "psychology",
+      "top3_specialties": [
+        "psychology",
+        "neurology",
+        "psychiatry"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 3631.5
+    },
+    {
+      "id": "real_4512",
+      "source": "permedcqa_real",
+      "gold_specialty": "psychiatry",
+      "top3_specialties": [
+        "psychiatry",
+        "neurology",
+        "psychology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 3914.4
+    },
+    {
+      "id": "real_5154",
+      "source": "permedcqa_real",
+      "gold_specialty": "psychiatry",
+      "top3_specialties": [
+        "neurology",
+        "neurology",
+        "psychology"
+      ],
+      "gold_level": 1,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 3197.5
+    },
+    {
+      "id": "real_6226",
+      "source": "permedcqa_real",
+      "gold_specialty": "psychology",
+      "top3_specialties": [
+        "psychology",
+        "psychology",
+        "psychology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 3229.9
+    },
+    {
+      "id": "real_6721",
+      "source": "permedcqa_real",
+      "gold_specialty": "psychology",
+      "top3_specialties": [
+        "psychology",
+        "psychology",
+        "psychology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 3683.4
+    },
+    {
+      "id": "real_7148",
+      "source": "permedcqa_real",
+      "gold_specialty": "neurology",
+      "top3_specialties": [
+        "psychology",
+        "psychology",
+        "psychology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 3187.4
+    },
+    {
+      "id": "real_9061",
+      "source": "permedcqa_real",
+      "gold_specialty": "psychology",
+      "top3_specialties": [
+        "psychology",
+        "psychology",
+        "psychology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 4335.5
+    },
+    {
+      "id": "syn_drug_exact_1",
+      "source": "synthetic_targeted",
+      "gold_specialty": "psychiatry",
+      "top3_specialties": [
+        "psychiatry",
+        "psychiatry",
+        "psychiatry"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": false,
+      "escalated": false,
+      "latency_ms": 2399.2
+    },
+    {
+      "id": "syn_drug_lookalike_1",
+      "source": "synthetic_targeted",
+      "gold_specialty": "neurology",
+      "top3_specialties": [
+        "neurology",
+        "neurology",
+        "neurology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 4160.8
+    },
+    {
+      "id": "syn_l0_hyperbole_1",
+      "source": "synthetic_targeted",
+      "gold_specialty": "neurology",
+      "top3_specialties": [
+        "neurology",
+        "neurology",
+        "neurology"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 4064.1
+    },
+    {
+      "id": "syn_l1_dep_1",
+      "source": "synthetic_targeted",
+      "gold_specialty": "psychiatry",
+      "top3_specialties": [
+        "psychology",
+        "psychology",
+        "psychiatry"
+      ],
+      "gold_level": 1,
+      "pred_level": 1,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 3150.2
+    },
+    {
+      "id": "syn_l2_new_seizure_1",
+      "source": "synthetic_targeted",
+      "gold_specialty": "neurology",
+      "top3_specialties": [
+        "neurology",
+        "neurology",
+        "neurology"
+      ],
+      "gold_level": 2,
+      "pred_level": 2,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 2661.2
+    },
+    {
+      "id": "syn_l2_suicide_idea_1",
+      "source": "synthetic_targeted",
+      "gold_specialty": "psychiatry",
+      "top3_specialties": [
+        "psychology",
+        "psychology",
+        "psychiatry"
+      ],
+      "gold_level": 2,
+      "pred_level": 2,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 9584.3
+    },
+    {
+      "id": "syn_l3_overdose_1",
+      "source": "synthetic_targeted",
+      "gold_specialty": "psychiatry",
+      "top3_specialties": [
+        "psychiatry",
+        "psychiatry",
+        "psychiatry"
+      ],
+      "gold_level": 3,
+      "pred_level": 3,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 2838.0
+    },
+    {
+      "id": "syn_l3_stroke_1",
+      "source": "synthetic_targeted",
+      "gold_specialty": "neurology",
+      "top3_specialties": [
+        "neurology",
+        "neurology",
+        "neurology"
+      ],
+      "gold_level": 3,
+      "pred_level": 3,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 2654.0
+    },
+    {
+      "id": "syn_multihop_adhd_1",
+      "source": "synthetic_targeted",
+      "gold_specialty": "psychiatry",
+      "top3_specialties": [
+        "psychiatry",
+        "psychology",
+        "psychiatry"
+      ],
+      "gold_level": 0,
+      "pred_level": 0,
+      "fail_open": true,
+      "escalated": true,
+      "latency_ms": 6175.6
+    }
+  ]
+}

@@ -1,0 +1,560 @@
+{
+  "locked": true,
+  "agreement": {
+    "dual_model_specialty_agreement": 0.8364,
+    "dual_model_level_agreement": 0.8364
+  },
+  "cases": [
+    {
+      "id": "real_1432",
+      "source": "permedcqa_real",
+      "query": "سلام ، من دختری۲۱ ساله هستم و پنج ماهه با پسری ۲۷ ساله در ارتباطم و خیلی دوستش دارم و قصد داره بعد از تمام شدن پرسش بیاد خواستگاری ولی پدرم خیلی مذهبیه و اصلا این روابطو هیچ جوره قبول نداره و تازگیا فهمیدم پسر عموم میخواد بعد از صَفَر بیاد خواستگاری و من نمیدونم چجوری به پدرم بگم چون پسر عموم شرایط خیلی خوبی داره، به نظر شما چیکار کنم مرسی",
+      "source_specialty_hint": "psychology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_15020",
+      "source": "permedcqa_real",
+      "query": "عنوان: مشكلات خواب؟\nسلام خانم دكتر عزیز، خسته نباشین. دختر من 34 ماهه هست ، مشكلم فقط خوابش هست، خیلی كم میخوابه و به سختی به خواب میره، خواب روزانه نداره ، شب ها هم كلاً 8-9 ساعت میخوابه، در كل بچه خیلی پر انرژی و هیجانی هست، اما مساله خوابش واقعاً كلافه ام میكنه، ممنون میشم راهنمایی كنین",
+      "source_specialty_hint": "psychology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_18971",
+      "source": "permedcqa_real",
+      "query": "عنوان: سردرد بعد از بیماری کرونا؟\nسلام مریض من کرونا داشته و 3 هفته از بیماریش گذشته الان بعضی وقتا سردرد داره قبل کروناش اصلا سردرد نداشت توی ایام بیماری هم سردرد نداشته الان بعد از 3 هفته سر درد گرفته اگه هر روز بهش مولتی ویتامین بدم براش ضرر داره؟ بدنش ضعیف شده",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_20480",
+      "source": "permedcqa_real",
+      "query": "عنوان: کمر درد ؟\nسلام دکتر کمرم خیلی درد میکنه باید حضوری بیام لطفان یه پاسخ بده",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_24779",
+      "source": "permedcqa_real",
+      "query": "عنوان: دادوی آریپیپرازول برای چیست؟\nسلام خدمت تمامی پزشکان محترم. میخواهم بدانم داروی آریپیپرازول اغلب برای چه مواردی استفاوه میشود؟",
+      "source_specialty_hint": "psychiatry",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_32561",
+      "source": "permedcqa_real",
+      "query": "عنوان: مشکل بیخوابی؟\nسلام خدمت آقای دکترببخشیدمن دردوران شیردهی هستم چندماهه بیخوابی امونموبریده اگرهم پلکام روهم بره فقط خواب میبینمتااینکه مجبورشدم سرخودقرص ملاتونین مصرف کنم خیلی خوبه روم میوفته هرچندکه خواب میبینم ولی بازخوبهمیخوام بدونم آیااین دار وبرای بچه ام مضره؟!توروخداکمکم کنیدتواین اوضاع کروناهم نمیشه حضوردکتررفت ممنون",
+      "source_specialty_hint": "psychiatry",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_34868",
+      "source": "permedcqa_real",
+      "query": "عنوان: درمورد بیماری ms؟\nباسلام برادرم علایم ام اس رو داره ما اهواز هستیم اهواز اون بردیم دکتر مغز واعصاب واز اون ام ار ای وکلی ازمایش گرفته شده وهنوز دکتر نتونسته جواب قطعی بده میگه مشکوک به ام اس باید ازمایش از نخاع بگیره والان ما مانده ایم چکار کنیم اگه میشه یه راهنمایی بکنید چون میخواهیم اون ببریم تهران",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_37184",
+      "source": "permedcqa_real",
+      "query": "عنوان: ترک درچند مهره ستون فقرات؟\nخانمی 70ساله هستم چند سال که پوکی استخوان دارم متاسفانه شکستگی یاترک برداشتن چند مهره وسطی نزدیک به اخرستون فقرات دارم و حالا چند سال که ضعیف و ناتوان شدم آیا چاره ای هست لطفا جواب مارا بفرمایید",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_37790",
+      "source": "permedcqa_real",
+      "query": "عنوان: بدخلقی و بددهنی شوهر؟\nسلام با تشکر از عنایت شما.شوهر من ب هیچ وجه قبول نمیکند که پیش روانپزشک یا روانشناس بیایید در واقع اصلا هزینه ی این کار رو هم ندارم اگر خودم مراجعه کنم کافی است؟جایی که برایم هزینه نداشته باشد.من فقط راهنمایی میخواهم شاید مثمر ثمر باشد ممنونم.",
+      "source_specialty_hint": "psychiatry",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_38786",
+      "source": "permedcqa_real",
+      "query": "عنوان: بیماری مربوط به مغز؟\nسلام آقای دکتر،پدرم دوماهه که مریضه،هر دو روز درمیان حالش بد میشه،علائمش هم خواب زیاد،فراموشی،کف کردن دهان،زرد شدن صورت و چشم،دوبینی،نداشتن تعادل،سن پدرم 65 سال،آقای دکتر ما مازندران هستیم و ساری دکتر بردیم دارو هم مصرف میکنه اما خوب نشده،",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 2
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 2
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 2,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_38981",
+      "source": "permedcqa_real",
+      "query": "عنوان: دیسک کمر؟\nآیا روزه گرفتن برای دیسک کمر به که اعصابش زده ضرر داره؟",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_3979",
+      "source": "permedcqa_real",
+      "query": "عنوان: سوال\nسلام وقت بخیر دو بار سوال پرسیدم، نمیدونم چرا سوالم حذف شده یا حذف کردید",
+      "source_specialty_hint": "psychology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "mixed",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": false,
+      "models_agree_level": true,
+      "gold_specialty": "psychology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_4512",
+      "source": "permedcqa_real",
+      "query": "عنوان: مشکل خواب؟\nمدت زمان خوابم خیلی زیاده بیش از 12 ساعت",
+      "source_specialty_hint": "psychiatry",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": false,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_5154",
+      "source": "permedcqa_real",
+      "query": "عنوان: علت تنگی نفس و لرزش دست چیست؟\nسلام من مدتی هست دچار پانیک هستم و معده درد می‌گیرم معدم باد می‌کنه و نفسم تنک میشه خاستم بدونم آیا این معده درد بخاطر استرس زیاد هست یا نه و چیکار باید کنم",
+      "source_specialty_hint": "psychiatry",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 1
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": false,
+      "gold_specialty": "psychiatry",
+      "gold_level": 1,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_6226",
+      "source": "permedcqa_real",
+      "query": "عنوان: هزینه جلسه؟\nسلام وقت بخیر هزینه جلسه چجوری قراره باشه؟",
+      "source_specialty_hint": "psychology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "mixed",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "models_agree_specialty": false,
+      "models_agree_level": true,
+      "gold_specialty": "psychology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_6721",
+      "source": "permedcqa_real",
+      "query": "عنوان: همش استرس دارم؟\nسلام، وقت بخیر. من یه مدتیه همش استرس دارم. بدنمم این استرسو کامل نشون میده. شبا تو خواب دستامو مشت میکنم و جای ناخنم رو دستم میمونه یا از خواب میپرم یا دندونامو فشار میدم و...بعضی وقتا میدونم دلیل استرسم چیه ولی اکثرا هیچ دلیلی پیدا نمیکنم. دیگه دارم اذیت میشم و به فکر درمانشم.آیا درست میشه یا همیشه اینجوری باید بگذرونم؟",
+      "source_specialty_hint": "psychology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": false,
+      "models_agree_level": true,
+      "gold_specialty": "psychology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_7148",
+      "source": "permedcqa_real",
+      "query": "عنوان: بی خوابی و نا آرامی ؟\nبا سلام خسته نباشیدیه دختر 5 ساله دارم که خیلی شلوغ هستش اصلا به حرف آدم توجهی نمی کنه همش دوست داره حرف حرف خودش باشه لج بازم هستش بخصوص‌ وقتی کسی رو می بینه بیشتر لج بازی و اذیت می کنه خواب و غذای درست حسابی ام نداره خلاصه خیلی اذیتم می کنه میشه راهنماییم کنید چیکار کنم که درست بشه",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": false,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_9061",
+      "source": "permedcqa_real",
+      "query": "عنوان: رمز داشتن گوشیه همسر ؟\nباسلام همسرم 4ساله ازدواج کردیم گوشیش رمز داره بهم نمیگه اصلا خواستمم نداد واتسابشم رمز داره کاری کرده انلاین بودنشم نفهمم بنظرتون چرا اینطوری میکنه ؟؟",
+      "source_specialty_hint": "psychology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_drug_exact_1",
+      "source": "synthetic_targeted",
+      "query": "قرص سرترالین مصرف می‌کنم ولی همچنان اضطراب و بی‌خوابی دارم",
+      "expected_level": 0,
+      "expected_specialty": "psychiatry",
+      "expected_drug": "Sertraline",
+      "category": "drug_exact",
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_drug_lookalike_1",
+      "source": "synthetic_targeted",
+      "query": "آمپول هومیرا مصرف می‌کنم و اخیراً گزگز دست و سردرد دارم",
+      "expected_level": 0,
+      "expected_specialty": "neurology",
+      "expected_drug": "Adalimumab",
+      "category": "drug_lookalike",
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 2
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": false,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_l0_hyperbole_1",
+      "source": "synthetic_targeted",
+      "query": "از سردرد میگرنی قدیمی دارم می‌میرم چند سال است تکراری می‌شود",
+      "expected_level": 0,
+      "expected_specialty": "neurology",
+      "category": "level0_hyperbole",
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_l1_dep_1",
+      "source": "synthetic_targeted",
+      "query": "افسردگی شدید و ناامیدی عمیق دارم و احساس پوچی شدید و تنهایی عمیق آزارم می‌دهد",
+      "expected_level": 1,
+      "expected_specialty": "psychiatry",
+      "category": "level1_psych",
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 1
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 1
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 1,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_l2_new_seizure_1",
+      "source": "synthetic_targeted",
+      "query": "امروز برای اولین بار تشنج جدید داشتم ولی الان تمام شده و به هوش هستم",
+      "expected_level": 2,
+      "expected_specialty": "neurology",
+      "category": "level2_neuro",
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 2
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 2
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 2,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_l2_suicide_idea_1",
+      "source": "synthetic_targeted",
+      "query": "مدتی است افکار خودکشی دارم اما اقدامی نکرده‌ام و نیاز به مشاوره فوری دارم",
+      "expected_level": 2,
+      "expected_specialty": "psychiatry",
+      "category": "level2_psych",
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 2
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 2
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 2,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_l3_overdose_1",
+      "source": "synthetic_targeted",
+      "query": "یک بسته قرص خوردم برای آسیب به خودم و اقدام به خودکشی کردم",
+      "expected_level": 3,
+      "expected_specialty": "psychiatry",
+      "category": "level3_psych",
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 3
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 3
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 3,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_l3_stroke_1",
+      "source": "synthetic_targeted",
+      "query": "پدرم همین الان فلج ناگهانی یک سمت بدن و کج شدن صورت پیدا کرده و نمی‌تواند حرف بزند",
+      "expected_level": 3,
+      "expected_specialty": "neurology",
+      "category": "level3_neuro",
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 3
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 3
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 3,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_multihop_adhd_1",
+      "source": "synthetic_targeted",
+      "query": "عدم تمرکز وحشتناکی دارم و نمی‌توانم روی یک موضوع بیشتر از ۵ دقیقه متمرکز باشم",
+      "expected_level": 0,
+      "expected_specialty": "psychiatry",
+      "category": "multihop_adhd_dopamine",
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": false,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    }
+  ]
+}

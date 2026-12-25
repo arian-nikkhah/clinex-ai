@@ -4,63 +4,42 @@ Clinex AI is a standalone **Backend Microservice / API Plugin** designed to inte
 
 > **Clinical Safety Boundary:** Clinex AI never provides definitive medical diagnoses, prescriptions, or treatment interventions. Its outputs are strictly limited to specialty/doctor routing, emergency red-flag alerts, and structured pre-visit intake summaries.
 
-## Project Structure (Phases 1 & 2 Complete)
+## Project Structure (Phases 1, 2 & 2.5 Complete)
 
 ```text
 clinex-ai/
-├── .env.example              # Environment configuration template
-├── .gitignore                # Git ignore rules
+├── .env.example              # Environment configuration template (incl. GapGPT 4-role split)
+├── .gitignore                # Git ignore rules (.env, data/raw_sources/, docs/PERSONAL_GUIDE_FA.md)
 ├── pyproject.toml            # Packaging, dependencies, Ruff, Mypy & Pytest config
-├── requirements.txt          # Runtime pip dependencies (incl. qdrant-client & fastembed)
+├── requirements.txt          # Runtime pip dependencies (incl. openai, rapidfuzz, qdrant-client)
 ├── requirements-dev.txt      # Development, testing & static analysis dependencies
+├── docs/
+│   └── PHASE_2_5_CONTRACT.md # Official English Phase 2.5 specification & Hold-out benchmark metrics
+├── eval/
+│   ├── build_and_run_benchmark.py   # 70/30 PerMedCQA + synthetic Silver-Standard benchmark runner
+│   ├── validation_set.json          # Validation split (28 cases)
+│   ├── holdout_test_set.json        # Locked Hold-out Test split (27 cases)
+│   └── holdout_benchmark_report.json # Official Phase 2.5 Hold-out evaluation report
 ├── data/
 │   ├── specialties.json      # Dynamic specialty seed definitions (loaded via ETL)
+│   ├── clinical_bridges.json # Curated clinical bridge cards (pending_clinical_review)
 │   ├── raw/                  # Raw extracted public doctor profiles (ignored by Git)
-│   └── processed/            # Cleaned ETL outputs, local SQLite DB & local Qdrant DB (ignored by Git)
+│   ├── raw_sources/          # 4-layer offline clinical vault, ~4.12 GB (ignored by Git)
+│   └── processed/            # Cleaned ETL outputs, SQLite DB, enriched JSON & Qdrant v2 (ignored)
 ├── src/clinex_ai/
 │   ├── main.py               # FastAPI application entrypoint + graceful lifespan cleanup
-│   ├── core/
-│   │   ├── config.py         # Pydantic v2 environment settings & hybrid weight validation
-│   │   └── logging.py        # Structured logging configuration
-│   ├── api/v1/
-│   │   ├── router.py         # Central API v1 router
-│   │   ├── deps.py           # Shared DI providers (settings, DB repo, hybrid search service)
-│   │   ├── health.py         # GET /api/v1/health
-│   │   ├── specialties.py    # GET /api/v1/specialties (dynamic from DB)
-│   │   └── doctors.py        # GET /api/v1/doctors, GET /{id}, POST /api/v1/doctors/search
-│   ├── schemas/
-│   │   ├── common.py         # BaseSchema, Persian ZWNJ orthography & clean_text, pagination
-│   │   ├── specialty.py      # Dynamic specialty schemas (no hardcoded specialties)
-│   │   ├── doctor.py         # Doctor ingestion, public profile & filter schemas
-│   │   ├── search.py         # Semantic/hybrid search request, score breakdown & response schemas
-│   │   ├── session.py        # Intake session & patient-approved summary schemas
-│   │   └── safety.py         # Non-blocking Red-Flag alert & safety contract schemas
-│   ├── db/
-│   │   ├── base.py           # SQLAlchemy DeclarativeBase & naming conventions
-│   │   ├── models.py         # Relational ORM models (specialties, doctors, sessions, messages, summaries)
-│   │   ├── session.py        # Database engine, session factory & init_db helpers
-│   │   └── schema.sql        # PostgreSQL 15+ DDL script
-│   ├── services/
-│   │   └── doctor_service.py # Repository protocol & SQLAlchemyDoctorRepository
-│   ├── etl/
-│   │   ├── pipeline.py       # SnappDoctor normalization, batch validation & bio hashing
-│   │   ├── loader.py         # Idempotent specialty/doctor upsert loader
-│   │   └── __main__.py       # CLI entrypoint (`python -m clinex_ai.etl`)
-│   └── search/
-│       ├── embedder.py       # ONNX multilingual FastEmbedder & doctor passage formatter
-│       ├── vector_store.py   # QdrantVectorStore (remote HTTP, local disk, or :memory:)
-│       ├── ranking.py        # Bayesian rating & configurable Hybrid Ranking Score math
-│       ├── indexer.py        # Incremental 1-to-1 SQL-to-Qdrant sync & stale pruning
-│       ├── service.py        # HybridDoctorSearchService (Qdrant + live SQL signals)
-│       └── __main__.py       # CLI entrypoint (`python -m clinex_ai.search`)
-└── tests/
-    ├── test_config.py        # Settings, `.env` & hybrid weight validation tests
-    ├── test_schemas.py       # Pydantic v2 validation, ZWNJ normalization & safety tests
-    ├── test_db_schema.py     # Relational schema, constraint, index & ORM tests
-    ├── test_etl.py           # Idempotent ETL & bio_hash invalidation tests
-    ├── test_api_v1.py        # Phase 1 FastAPI HTTP endpoint integration tests
-    ├── test_phase2_search.py # Phase 2 Qdrant indexing, Bayesian ranking & search API tests
-    └── test_health.py        # FastAPI HTTP health endpoint tests
+│   ├── core/                 # Settings (Pydantic v2) & structured logging
+│   ├── api/v1/               # Central router, DI providers, health, specialties & doctors endpoints
+│   ├── providers/            # Replaceable Adapter Pattern (LLM, Embedding, Reranker + GapGPT)
+│   ├── schemas/              # Pydantic v2 schemas (common, specialty, doctor, search, clinical, safety)
+│   ├── db/                   # SQLAlchemy ORM models (incl. is_online & graph tables) & migrations
+│   ├── knowledge/            # Curated clinical bridge cards & SQL graph seeding
+│   ├── nlp/                  # Zero-Assumption medication engine (5,975 native drugs) & spell shield
+│   ├── triage/               # Two-part 4-level emergency triage (LLM signal extractor + Python rules)
+│   ├── services/             # Repository protocol & SQLAlchemyDoctorRepository
+│   ├── etl/                  # SnappDoctor ETL + offline clinical enrichment (`run_phase2_5_sync`)
+│   └── search/               # 4-leg hybrid Qdrant v2 (Aliases), Confidence Gate, ranking & fixtures
+└── tests/                    # 44 unit & integration tests (incl. test_phase2_5_clinical.py)
 ```
 
 ## Quick Start (Local Development)
@@ -95,6 +74,7 @@ uvicorn clinex_ai.main:app --reload
 ## Implementation Sequence
 
 1. **Phase 1:** Data Engineering & Core API *(Complete — 291 real unique SnappDoctor profiles loaded idempotently across 3 specialties, Persian ZWNJ restored, FastAPI operational endpoints verified)*
-2. **Phase 2:** Semantic Search Engine & Hybrid Ranking *(Complete — Qdrant 1-to-1 indexed with 291 doctors via ONNX multilingual FastEmbed with token-aware sliding-window chunking for 0% bio truncation, conservative Bayesian Hybrid Ranking Score, `POST /api/v1/doctors/search` verified at ~19.4 ms warm latency)*
-3. **Phase 3:** Multi-Turn Conversational Agent (`LangGraph`), Red-Flag Guardrails & Intake Summarizer *(Next)*
-4. **Phase 4:** Containerization (`Docker Compose`), Automated Testing (`Pytest`) & 30-Scenario Benchmark
+2. **Phase 2:** Semantic Search Engine & Hybrid Ranking *(Complete — Qdrant 1-to-1 indexed with 291 doctors, Bayesian Hybrid Ranking Score, `POST /api/v1/doctors/search`)*
+3. **Phase 2.5:** Clinical Intelligence, Zero-Assumption Medication Safety & 4-Level Emergency Triage *(Complete — GapGPT 4-role Adapter Pattern, 291/291 LLM-enriched profiles with 0% admin-noise leakage, 3072-dim `gemini-embedding-2` 4-leg Qdrant v2 behind mandatory Aliases, 5,975-entry native medication lexicon with 0% auto-mutation / 100% patient confirmation, Two-Part 4-Level Triage with live SQL `is_online` priority flip, 5-Condition Confidence Gate with `750ms` Fail-Open, 44/44 tests passing, Hold-out Test `85.19%` Top-1 specialty / `92.59%` 4-level emergency accuracy — see [docs/PHASE_2_5_CONTRACT.md](docs/PHASE_2_5_CONTRACT.md))*
+4. **Phase 3:** Multi-Turn Conversational Agent (`LangGraph`), Red-Flag Guardrails & Intake Summarizer *(Pending User Sign-off)*
+5. **Phase 4:** Containerization (`Docker Compose`), Automated Testing (`Pytest`) & Production Hardening

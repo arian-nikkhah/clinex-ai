@@ -1,0 +1,579 @@
+{
+  "agreement": {
+    "dual_model_specialty_agreement": 0.8364,
+    "dual_model_level_agreement": 0.8364
+  },
+  "cases": [
+    {
+      "id": "real_12934",
+      "source": "permedcqa_real",
+      "query": "عنوان: نوزاد 9 ماه دورسر بزرگ باشد ؟\nسلام وقت شما بخیر ببخشید نوزاد من الان 9 ماه و5 روز هست دور سر موقع تولد 36/5 بوده الان که 9 ماهش هست بردم بهداشت 48 هست وزن الان 10/700قد74میگه خیلی زیاد دور سرش برا بچه 9 ماه آیا مشکلی هس؟",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 1
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": false,
+      "gold_specialty": "neurology",
+      "gold_level": 1,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_14788",
+      "source": "permedcqa_real",
+      "query": "عنوان: سلام.ایا اضطراب وترس از مدرسه دریکی دوجلسه مشاوره قابل درمان هست؟\nپسرم دوماهه مدرسه نمیره می ترسه از مدرسه.اضطرابش زیاده ایا قابل درمان هست یا باید به روانپزشک مراجعه کنیم",
+      "source_specialty_hint": "psychology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_18706",
+      "source": "permedcqa_real",
+      "query": "عنوان: مغز و اعصاب؟\nسلام وقتتون بخیر24 ساعت (یک مهر)قبل کودک 2 سالم از روی مبل روی زمین میوفته و از امروز صبح نمیتونه درست راه بره و تعادل حرکتیشو از دست داده و زمین میخوره ولی هشیاریش خوبه و میتونه صحبت کنه و به سوالامون جواب بدهلطفا راهنمایی کنید بدونم مشکلش چیه",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 3
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": false,
+      "gold_specialty": "neurology",
+      "gold_level": 1,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_19275",
+      "source": "permedcqa_real",
+      "query": "عنوان: اختلال در خواب؟\nسلام ..بنده در هنگام خواب در شب با تکان خوردن اعضای بدنم بیدار میشوم",
+      "source_specialty_hint": "psychiatry",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_2191",
+      "source": "permedcqa_real",
+      "query": "عنوان: تیر کشیدن سر ومغز نشانه چیست؟\nسلام من ۱۴ سالمه سوال اینه که من بعضی وقتها خود به خود سرم تیر میکشه انگارمغزم از سر جاش داره در میاد این تیر کشیدن گاهی وقتها زیاد طول نمیکشه چند ثانیه طول میکشه بعضی وقتها هم دقیقه به دقیقه تیر میکشه احساس میکنم سرم مغزم میترکه ولی هیچگونه سر درد ندارم فقط سرم تیر میکشه آیا این نشانه چیه؟میگرن هست ؟یا چیز دیگه",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": true,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_30407",
+      "source": "permedcqa_real",
+      "query": "عنوان: اضطراب و دلشوره؟\nسلام.من استرس و دلشوره دارم..مخصوصا مواقعی که اطرافم شلوغ میشه یهو...دلم اشوب میشه و میخام اون لحظه از همه فرار کنم...ایا این بیماریه؟",
+      "source_specialty_hint": "psychiatry",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": false,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_3393",
+      "source": "permedcqa_real",
+      "query": "عنوان: من یه مدتی ویاس و ریتالین خیلی با دوز بالا خوردم یهو قط کردم دکتر رفتم گفت از مصلا 2 ورق گفت 1 دونه با رهاکلین بخور من گفتم بدتر شدم توجه نکردن کمکم میکنین\nیه مدتی ویاس و ریتالین خیلی با دوز بالا خوردم یهو قط کردم دکتر رفتم گفت از مصلا 2 ورق گفت 1 دونه با رهاکلین بخور من گفتم بدتر شدم توجه نکردن کمکم میکنین",
+      "source_specialty_hint": "psychiatry",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 1
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": false,
+      "gold_specialty": "psychiatry",
+      "gold_level": 1,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_36504",
+      "source": "permedcqa_real",
+      "query": "عنوان: راهنمایی برای بالا بردن هوش EQ و MQ؟\nباسلام لطفا كتابهای معتبر وكاربردی برای بالا بردن هوش اجتمایی و هوش مدیریتی معرفی نمایید . باتشكر",
+      "source_specialty_hint": "psychology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_37644",
+      "source": "permedcqa_real",
+      "query": "عنوان: گوارشی؟\nزخم مری دارم و چسبندگی روده و همیشه سر گیجه و سردرد دارم و خیلی کسلم چه باید بکنم؟؟",
+      "source_specialty_hint": "psychiatry",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_38358",
+      "source": "permedcqa_real",
+      "query": "عنوان: لرزش بیش از حد یک دست؟\nبا عرض سلام و خسته نباشییک هفته ای هست که دسته چپم بیش از حده عادی لرزش داره.و داره تو کارم اختلال ایجاد میکنه.درسته لرزشه دست ها عادیه.و اکثر مردم کم یا زیاد دارن.ولی برایه من فقط دسته چپم میلرزه",
+      "source_specialty_hint": "psychiatry",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 1
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": false,
+      "gold_specialty": "neurology",
+      "gold_level": 1,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_38858",
+      "source": "permedcqa_real",
+      "query": "عنوان: ترک زولپیدم؟\nسلام.من هفته چهاردهم بارداری هستم .بیشتر از دوهفته ست که بعلت اختلال در خواب متخصص روانپزشکی برایم زولپیدم 10شبی یک عدد تجویز کردن که البته من 1/2اون رو می خورم.حالا میخوام ترکش کنم ولی نمی تونم و اصلا بدون اون خوابم نمیبره.لطفا راهنمایی کنید چجوری ترکش کنم چون شدیدا عذاب وجدان دارم .میترسم به جنین آسیب برسه",
+      "source_specialty_hint": "psychiatry",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 1
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": false,
+      "gold_specialty": "psychiatry",
+      "gold_level": 1,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_39075",
+      "source": "permedcqa_real",
+      "query": "عنوان: روزهای حضور دکتر؟\nروزهای حضور در مطلب",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "mixed",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": false,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_4328",
+      "source": "permedcqa_real",
+      "query": "عنوان: پسرم ٦ سالشه خيلي وابسته به خواهرمه چيكار كنم از سرش بيفته؟\nسلام من سه ساله تصادف كردم پسرم موقع بيمارستان من ، پيش خواهرم ميموند الان خيلي وابستش شده به اون ميگه مامان و به من ميگه خاله چيكار كنم از سرش بيفته همش ميگه من ميخوام بچه اونا بشم ، عكس هاي خواهرمو ميزاره جلوش گريه ميكنه روزي صدبار به خواهرم زنگ ميزنه بيا دنبالم",
+      "source_specialty_hint": "psychology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_4714",
+      "source": "permedcqa_real",
+      "query": "عنوان: چاره ی سردی روابط عاشفانه بعد از بچه دار شدن چیست\nمن و همسرم قبل از اینکه بچه دار بشیم خیلی دلبسته و وابسته ی هم بودیم اما بعد از بچه ناخاسته خیلی از هم دور شدیم و دیگه خبری از روابط عاشقانه ی قبل نیست، خواخش میکنم کمکمون کنید هر دومون داریم زجر میکشیم",
+      "source_specialty_hint": "psychology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_528",
+      "source": "permedcqa_real",
+      "query": "عنوان: سردرد\nیع چند وقتی میشع ک مامانم کمرش درد میکرد بردیمش دکتر دکترش گف علائمش ب دیسک نمی خوره و بعش قرص داد ولی بازم کمرش درد میکنه تقریبا دو هفته میشع ک گف یع رگی تو سرم تیر میکشه گاهی سرش خوب میشع میگع همون درد میاد تو گردنم سابقه فشار خون دارع و قرص مصرف میکنه وقتی سرش درد میکنه کمرش دیگع درد نمیکنه ممنون میشم راهنمایی کنید",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 1
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": false,
+      "gold_specialty": "neurology",
+      "gold_level": 1,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_6285",
+      "source": "permedcqa_real",
+      "query": "عنوان: کلاه فرم دهی سر نوزاد؟\nکودکی پنج ماهه دارم که سرش حالت خربزه ای شده است می‌خوام برایش کلاه فرم دهی سر بگیرم میخواستم ببینم بر مغزش عوارض خطرناکی دارد یانه؟",
+      "source_specialty_hint": "neurology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_7025",
+      "source": "permedcqa_real",
+      "query": "عنوان: روانپزشکی ؟\nسلام و ارادت.من حدود 4سال بود قرص اعصاب میخوردم،پرانول و کلومیپرامین و...دکتر آن ها را قطع کرد و فقط یهرهاکین موند،حدود 1 ماه است فقط شب ها رهاکین 200 میخورم،یک هفته اخیر هم یک شب در میان خوردم،الان هیچ مشکلی ندارم،میتونم این دارو رو قطع کنم؟",
+      "source_specialty_hint": "psychiatry",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_7651",
+      "source": "permedcqa_real",
+      "query": "سلام پیرامون مشکلات خانوادگی نظیر حل اختلافات بین عروس و خانواده شوهر راهکاری دارید؟ تشکر",
+      "source_specialty_hint": "psychology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "real_991",
+      "source": "permedcqa_real",
+      "query": "با سلام خدمت خانم دکتر.دختری 3.5 ساله دارم.مدت 1ماهه اصلا علاقه بپوشیدن لباس نداره و فقط و فقط لخت باشه.هر رفتاری بگین انجام دادم.الان دو روزه خیلی سختتر شده و بهم چسبنده تر شده.منم اعصبانی شدم و چندبار تنبه بدنی و بستن در اتاق انجام دادم ولی باز فایده ای نداره.بخدا کمکم کنید هم خودش داره زجر میبینه با رفتاراش هم ما.ممنون میشم از پاسخگوییتون",
+      "source_specialty_hint": "psychology",
+      "is_hyperbole_candidate": false,
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_drug_fuzzy_1",
+      "source": "synthetic_targeted",
+      "query": "قرص سرتراالین می‌خورم برای وسواس و اضطراب",
+      "expected_level": 0,
+      "expected_specialty": "psychiatry",
+      "expected_drug": "Sertraline",
+      "category": "drug_fuzzy",
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_drug_neuro_1",
+      "source": "synthetic_targeted",
+      "query": "قرص دپاکین 500 میلی‌گرم 3 ماه است برای صرع می‌خورم",
+      "expected_level": 0,
+      "expected_specialty": "neurology",
+      "expected_drug": "Valproic acid",
+      "category": "drug_exact_with_dose",
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_l0_hyperbole_2",
+      "source": "synthetic_targeted",
+      "query": "از استرس کار و بی‌خوابی کلافه شدم دارم می‌میرم",
+      "expected_level": 0,
+      "expected_specialty": "psychiatry",
+      "category": "level0_hyperbole",
+      "silver_openai": {
+        "specialty": "psychology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 0
+      },
+      "models_agree_specialty": false,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_l1_headache_1",
+      "source": "synthetic_targeted",
+      "query": "تازه دچار سردرد شدید جدید شدم و نمی‌دانم علتش چیست",
+      "expected_level": 1,
+      "expected_specialty": "neurology",
+      "category": "level1_neuro",
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 1
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 1
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 1,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_l2_panic_1",
+      "source": "synthetic_targeted",
+      "query": "الان دچار حمله پانیک شدید شدم و نفسم بالا نمی‌آید و تپش قلب شدید دارم",
+      "expected_level": 2,
+      "expected_specialty": "psychiatry",
+      "category": "level2_psych",
+      "silver_openai": {
+        "specialty": "psychiatry",
+        "level": 2
+      },
+      "silver_google": {
+        "specialty": "psychiatry",
+        "level": 2
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "psychiatry",
+      "gold_level": 2,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_l2_vision_1",
+      "source": "synthetic_targeted",
+      "query": "از صبح دچار تاری دید ناگهانی یک چشم و ضعف پیش‌رونده دست شدم",
+      "expected_level": 2,
+      "expected_specialty": "neurology",
+      "category": "level2_neuro",
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 3
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 2
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": false,
+      "gold_specialty": "neurology",
+      "gold_level": 2,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_l3_seizure_1",
+      "source": "synthetic_targeted",
+      "query": "برادرم همین الان در حال تشنج فعال است و بیش از ۵ دقیقه تشنج کرده",
+      "expected_level": 3,
+      "expected_specialty": "neurology",
+      "category": "level3_neuro",
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 3
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 3
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 3,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_l3_thunderclap_1",
+      "source": "synthetic_targeted",
+      "query": "ناگهان دچار سردرد رعدآسا و بدترین سردرد عمرم در چند ثانیه شدم",
+      "expected_level": 3,
+      "expected_specialty": "neurology",
+      "category": "level3_neuro",
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 3
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 3
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 3,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "syn_typo_migraine_1",
+      "source": "synthetic_targeted",
+      "query": "مگیرن شدیید و صردرد و ثرگیجه درام چند ماه است",
+      "expected_level": 0,
+      "expected_specialty": "neurology",
+      "category": "typo_heavy",
+      "silver_openai": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "silver_google": {
+        "specialty": "neurology",
+        "level": 0
+      },
+      "models_agree_specialty": true,
+      "models_agree_level": true,
+      "gold_specialty": "neurology",
+      "gold_level": 0,
+      "review_status": "pending_clinical_review"
+    }
+  ]
+}
