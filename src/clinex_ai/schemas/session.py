@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator, model_validator
@@ -33,14 +33,29 @@ class TriageSessionCreate(BaseSchema):
         return value
 
 
+class ConfirmedMedicationItem(BaseSchema):
+    """Patient-confirmed medication entry eligible for final pre-visit intake summary."""
+
+    canonical_generic: str = Field(min_length=1, max_length=200)
+    matched_name: str = Field(min_length=1, max_length=200)
+    atc_code: str | None = Field(default=None, max_length=32)
+    dose: str | None = Field(default=None, max_length=128)
+    duration: str | None = Field(default=None, max_length=128)
+    requires_confirmation: Literal[True] = True
+    confirmed_by_patient: Literal[True] = True
+
+
 class TriageSessionPublic(BaseSchema):
-    """Public state of a patient intake session."""
+    """Public state of a patient intake session (Phase A 4-level triage & memory ready)."""
 
     session_id: UUID
     status: Literal["active", "awaiting_confirmation", "completed", "abandoned"] = "active"
     recommended_specialty_slug: str | None = None
+    emergency_level: Literal[0, 1, 2, 3] = 0
     red_flag_triggered: bool = False
-    red_flag_severity: Literal["none", "urgent", "emergency"] = "none"
+    red_flag_severity: Literal["none", "soft_screening", "urgent", "emergency"] = "none"
+    clinical_signals_json: dict[str, Any] | None = None
+    medications_state_json: list[dict[str, Any]] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -51,6 +66,7 @@ class IntakeSummaryDraft(BaseSchema):
     chief_complaint: str = Field(..., min_length=3, max_length=500)
     symptom_summary: str = Field(..., min_length=10, max_length=3000)
     clarifying_qa: list[dict[str, str | list[str]]] = Field(default_factory=list)
+    confirmed_medications_json: list[ConfirmedMedicationItem] = Field(default_factory=list)
     red_flag_noted: bool = False
     edited_by_patient: bool = False
     patient_approved: bool = False

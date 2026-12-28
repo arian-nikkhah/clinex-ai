@@ -1,0 +1,17 @@
+.venv/
+.git/
+.gitignore
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+data/raw/
+data/raw_sources/
+data/processed/
+docs/PERSONAL_GUIDE_FA.md
+tests/
+eval/

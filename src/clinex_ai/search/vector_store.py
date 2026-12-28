@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from qdrant_client import QdrantClient, models
+from qdrant_client import AsyncQdrantClient, QdrantClient, models
 from qdrant_client.http.exceptions import UnexpectedResponse
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -111,19 +112,23 @@ class QdrantVectorStore:
     def set_alias(self, alias_name: str, physical_collection: str) -> None:
         """Atomically point an alias to a versioned physical Qdrant collection."""
         if not self._is_local:
-            self._client.update_collection_aliases(
-                change_aliases_operations=[
+            existing_aliases = {a.alias_name for a in self._client.get_aliases().aliases}
+            ops: list[models.AliasOperations] = []
+            if alias_name in existing_aliases:
+                ops.append(
                     models.DeleteAliasOperation(
                         delete_alias=models.DeleteAlias(alias_name=alias_name)
-                    ),
-                    models.CreateAliasOperation(
-                        create_alias=models.CreateAlias(
-                            collection_name=physical_collection,
-                            alias_name=alias_name,
-                        )
-                    ),
-                ]
+                    )
+                )
+            ops.append(
+                models.CreateAliasOperation(
+                    create_alias=models.CreateAlias(
+                        collection_name=physical_collection,
+                        alias_name=alias_name,
+                    )
+                )
             )
+            self._client.update_collection_aliases(change_aliases_operations=ops)
             return
         self._local_aliases[alias_name] = physical_collection
         af = self._alias_file()
@@ -454,6 +459,73 @@ class QdrantVectorStore:
         hits.sort(key=lambda h: -h.score)
         return hits
 
+    def search_sparse_only(
+        self,
+        *,
+        bm25_sparse: models.SparseVector,
+        phonetic_sparse: models.SparseVector,
+        limit: int,
+        specialty_slug: str | None = None,
+        collection_name: str | None = None,
+    ) -> list[VectorHit]:
+        """Degraded Fail-Open retrieval using local Qdrant sparse legs only (BM25 + Phonetic)."""
+        target = self.resolve_collection_name(collection_name)
+        conditions: list[models.Condition] = []
+        if specialty_slug is not None:
+            conditions.append(
+                models.FieldCondition(
+                    key="specialty_slug",
+                    match=models.MatchValue(value=specialty_slug),
+                )
+            )
+        query_filter = models.Filter(must=conditions) if conditions else None
+        prefetch_limit = max(limit, 40)
+        prefetches: list[models.Prefetch] = []
+        if bm25_sparse.indices:
+            prefetches.append(
+                models.Prefetch(
+                    query=bm25_sparse,
+                    using="lexical_bm25",
+                    filter=query_filter,
+                    limit=prefetch_limit,
+                )
+            )
+        if phonetic_sparse.indices:
+            prefetches.append(
+                models.Prefetch(
+                    query=phonetic_sparse,
+                    using="phonetic_ngram",
+                    filter=query_filter,
+                    limit=prefetch_limit,
+                )
+            )
+        if not prefetches:
+            return []
+        try:
+            response = self._client.query_points(
+                collection_name=target,
+                prefetch=prefetches,
+                query=models.FusionQuery(fusion=models.Fusion.RRF),
+                limit=limit,
+                with_payload=True,
+                with_vectors=False,
+            )
+        except Exception as exc:
+            if _is_missing_collection_error(exc):
+                return []
+            raise
+
+        max_rrf = 0.5 * len(prefetches)
+        hits: list[VectorHit] = []
+        for pt in response.points:
+            if not isinstance(pt.id, int):
+                continue
+            norm_score = max(0.0, min(1.0, float(pt.score) / max_rrf)) if max_rrf > 0 else 0.0
+            payload = dict(pt.payload) if isinstance(pt.payload, dict) else None
+            hits.append(VectorHit(doctor_id=pt.id, score=norm_score, payload=payload))
+        hits.sort(key=lambda h: -h.score)
+        return hits
+
     def count(self, *, collection_name: str | None = None) -> int:
         """Return total vectors currently indexed in the resolved collection."""
         target = self.resolve_collection_name(collection_name)
@@ -465,3 +537,326 @@ class QdrantVectorStore:
     def close(self) -> None:
         """Close the underlying Qdrant client cleanly."""
         self._client.close()
+
+
+class AsyncQdrantVectorStore:
+    """Async Qdrant wrapper supporting remote HTTP server (native aliases) and local fallback."""
+
+    def __init__(
+        self,
+        *,
+        collection_name: str,
+        url: str | None = None,
+        api_key: str | None = None,
+        path: str | None = None,
+        sync_store: QdrantVectorStore | None = None,
+    ) -> None:
+        self._collection_name = collection_name
+        self._sync_fallback: QdrantVectorStore | None = sync_store
+        self._async_client: AsyncQdrantClient | None = None
+        if sync_store is not None:
+            return
+        if path is not None:
+            self._sync_fallback = QdrantVectorStore(collection_name=collection_name, path=path)
+            return
+        self._async_client = AsyncQdrantClient(
+            url=url or "http://localhost:6333",
+            api_key=api_key,
+            timeout=15,
+        )
+
+    @property
+    def collection_name(self) -> str:
+        return self._collection_name
+
+    async def is_hybrid_collection(self, collection_name: str | None = None) -> bool:
+        target = collection_name or self._collection_name
+        if self._sync_fallback is not None:
+            return await asyncio.to_thread(self._sync_fallback.is_hybrid_collection, target)
+        assert self._async_client is not None
+        try:
+            if not await self._async_client.collection_exists(target):
+                return False
+            info = await self._async_client.get_collection(target)
+            vecs = info.config.params.vectors
+            return isinstance(vecs, dict) and "bio_dense" in vecs and "bridge_dense" in vecs
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def search(
+        self,
+        query_vector: list[float],
+        *,
+        limit: int,
+        specialty_slug: str | None = None,
+        collection_name: str | None = None,
+    ) -> list[VectorHit]:
+        target = collection_name or self._collection_name
+        if self._sync_fallback is not None:
+            return await asyncio.to_thread(
+                self._sync_fallback.search,
+                query_vector,
+                limit=limit,
+                specialty_slug=specialty_slug,
+                collection_name=target,
+            )
+        assert self._async_client is not None
+        conditions: list[models.Condition] = []
+        if specialty_slug is not None:
+            conditions.append(
+                models.FieldCondition(
+                    key="specialty_slug",
+                    match=models.MatchValue(value=specialty_slug),
+                )
+            )
+        query_filter = models.Filter(must=conditions) if conditions else None
+        try:
+            response = await self._async_client.query_points(
+                collection_name=target,
+                query=query_vector,
+                query_filter=query_filter,
+                limit=limit,
+                with_payload=True,
+            )
+        except Exception as exc:
+            if _is_missing_collection_error(exc):
+                return []
+            raise
+        hits: list[VectorHit] = []
+        for pt in response.points:
+            if isinstance(pt.id, int):
+                payload = dict(pt.payload) if isinstance(pt.payload, dict) else None
+                hits.append(VectorHit(doctor_id=pt.id, score=float(pt.score), payload=payload))
+        return hits
+
+    async def search_hybrid(
+        self,
+        *,
+        query_vector: list[float],
+        bm25_sparse: models.SparseVector,
+        phonetic_sparse: models.SparseVector,
+        expanded_query_vector: list[float] | None = None,
+        limit: int,
+        specialty_slug: str | None = None,
+        collection_name: str | None = None,
+    ) -> list[VectorHit]:
+        target = collection_name or self._collection_name
+        if self._sync_fallback is not None:
+            return await asyncio.to_thread(
+                self._sync_fallback.search_hybrid,
+                query_vector=query_vector,
+                bm25_sparse=bm25_sparse,
+                phonetic_sparse=phonetic_sparse,
+                expanded_query_vector=expanded_query_vector,
+                limit=limit,
+                specialty_slug=specialty_slug,
+                collection_name=target,
+            )
+        if not await self.is_hybrid_collection(target):
+            return await self.search(
+                query_vector,
+                limit=limit,
+                specialty_slug=specialty_slug,
+                collection_name=target,
+            )
+        assert self._async_client is not None
+        conditions: list[models.Condition] = []
+        if specialty_slug is not None:
+            conditions.append(
+                models.FieldCondition(
+                    key="specialty_slug",
+                    match=models.MatchValue(value=specialty_slug),
+                )
+            )
+        query_filter = models.Filter(must=conditions) if conditions else None
+        bridge_vec = expanded_query_vector if expanded_query_vector is not None else query_vector
+        prefetch_limit = max(limit, 40)
+        prefetches: list[models.Prefetch] = [
+            models.Prefetch(
+                query=query_vector,
+                using="bio_dense",
+                filter=query_filter,
+                limit=prefetch_limit,
+            ),
+            models.Prefetch(
+                query=bridge_vec,
+                using="bridge_dense",
+                filter=query_filter,
+                limit=prefetch_limit,
+            ),
+        ]
+        if bm25_sparse.indices:
+            prefetches.append(
+                models.Prefetch(
+                    query=bm25_sparse,
+                    using="lexical_bm25",
+                    filter=query_filter,
+                    limit=prefetch_limit,
+                )
+            )
+        if phonetic_sparse.indices:
+            prefetches.append(
+                models.Prefetch(
+                    query=phonetic_sparse,
+                    using="phonetic_ngram",
+                    filter=query_filter,
+                    limit=prefetch_limit,
+                )
+            )
+        try:
+            response = await self._async_client.query_points(
+                collection_name=target,
+                prefetch=prefetches,
+                query=models.FusionQuery(fusion=models.Fusion.RRF),
+                limit=limit,
+                with_payload=True,
+                with_vectors=["bio_dense", "bridge_dense"],
+            )
+        except Exception as exc:
+            if _is_missing_collection_error(exc):
+                return []
+            raise
+
+        max_rrf = 0.5 * len(prefetches)
+        hits: list[VectorHit] = []
+        for pt in response.points:
+            if not isinstance(pt.id, int):
+                continue
+            rrf_norm = max(0.0, min(1.0, float(pt.score) / max_rrf)) if max_rrf > 0 else 0.0
+            dense_cos = rrf_norm
+            if isinstance(pt.vector, dict):
+                bio_v = pt.vector.get("bio_dense")
+                br_v = pt.vector.get("bridge_dense")
+                cos_bio = (
+                    _dot_cosine(query_vector, bio_v)
+                    if isinstance(bio_v, list) and bio_v and isinstance(bio_v[0], (int, float))
+                    else 0.0
+                )
+                cos_br = (
+                    _dot_cosine(bridge_vec, br_v)
+                    if isinstance(br_v, list) and br_v and isinstance(br_v[0], (int, float))
+                    else 0.0
+                )
+                dense_cos = max(cos_bio, cos_br)
+            blended = max(0.0, min(1.0, 0.80 * dense_cos + 0.20 * rrf_norm))
+            payload = dict(pt.payload) if isinstance(pt.payload, dict) else None
+            hits.append(VectorHit(doctor_id=pt.id, score=blended, payload=payload))
+        hits.sort(key=lambda h: -h.score)
+        return hits
+
+    async def search_sparse_only(
+        self,
+        *,
+        bm25_sparse: models.SparseVector,
+        phonetic_sparse: models.SparseVector,
+        limit: int,
+        specialty_slug: str | None = None,
+        collection_name: str | None = None,
+    ) -> list[VectorHit]:
+        target = collection_name or self._collection_name
+        if self._sync_fallback is not None:
+            return await asyncio.to_thread(
+                self._sync_fallback.search_sparse_only,
+                bm25_sparse=bm25_sparse,
+                phonetic_sparse=phonetic_sparse,
+                limit=limit,
+                specialty_slug=specialty_slug,
+                collection_name=target,
+            )
+        assert self._async_client is not None
+        conditions: list[models.Condition] = []
+        if specialty_slug is not None:
+            conditions.append(
+                models.FieldCondition(
+                    key="specialty_slug",
+                    match=models.MatchValue(value=specialty_slug),
+                )
+            )
+        query_filter = models.Filter(must=conditions) if conditions else None
+        prefetch_limit = max(limit, 40)
+        prefetches: list[models.Prefetch] = []
+        if bm25_sparse.indices:
+            prefetches.append(
+                models.Prefetch(
+                    query=bm25_sparse,
+                    using="lexical_bm25",
+                    filter=query_filter,
+                    limit=prefetch_limit,
+                )
+            )
+        if phonetic_sparse.indices:
+            prefetches.append(
+                models.Prefetch(
+                    query=phonetic_sparse,
+                    using="phonetic_ngram",
+                    filter=query_filter,
+                    limit=prefetch_limit,
+                )
+            )
+        if not prefetches:
+            return []
+        try:
+            response = await self._async_client.query_points(
+                collection_name=target,
+                prefetch=prefetches,
+                query=models.FusionQuery(fusion=models.Fusion.RRF),
+                limit=limit,
+                with_payload=True,
+                with_vectors=False,
+            )
+        except Exception as exc:
+            if _is_missing_collection_error(exc):
+                return []
+            raise
+        max_rrf = 0.5 * len(prefetches)
+        hits: list[VectorHit] = []
+        for pt in response.points:
+            if not isinstance(pt.id, int):
+                continue
+            norm_score = max(0.0, min(1.0, float(pt.score) / max_rrf)) if max_rrf > 0 else 0.0
+            payload = dict(pt.payload) if isinstance(pt.payload, dict) else None
+            hits.append(VectorHit(doctor_id=pt.id, score=norm_score, payload=payload))
+        hits.sort(key=lambda h: -h.score)
+        return hits
+
+    async def resolve_alias_target(self, alias_name: str | None = None) -> str:
+        """Resolve a Qdrant alias to its active physical collection name (blue-green aware)."""
+        target = alias_name or self._collection_name
+        if self._sync_fallback is not None:
+            return await asyncio.to_thread(self._sync_fallback.resolve_collection_name, target)
+        assert self._async_client is not None
+        try:
+            aliases_resp = await self._async_client.get_aliases()
+            for entry in aliases_resp.aliases:
+                if entry.alias_name == target:
+                    return entry.collection_name
+        except Exception:  # noqa: BLE001 — fall back to alias string cleanly
+            return target
+        return target
+
+    async def count(self, *, collection_name: str | None = None) -> int:
+        target = collection_name or self._collection_name
+        if self._sync_fallback is not None:
+            return await asyncio.to_thread(self._sync_fallback.count, collection_name=target)
+        assert self._async_client is not None
+        if not await self._async_client.collection_exists(target):
+            return 0
+        res = await self._async_client.count(collection_name=target, exact=True)
+        return int(res.count)
+
+    async def health_check(self) -> bool:
+        try:
+            if self._sync_fallback is not None:
+                _ = await self.count()
+                return True
+            assert self._async_client is not None
+            await self._async_client.get_collections()
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def aclose(self) -> None:
+        if self._async_client is not None:
+            await self._async_client.close()
+        elif self._sync_fallback is not None:
+            await asyncio.to_thread(self._sync_fallback.close)

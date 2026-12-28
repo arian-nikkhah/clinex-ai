@@ -125,6 +125,14 @@ class Settings(BaseModel):
     confidence_gate_min_score: float = Field(default=0.55, ge=0.0, le=1.0)
     confidence_gate_specialty_margin: float = Field(default=0.06, ge=0.0, le=1.0)
 
+    # Phase A: Redis Exact Versioned Hash Cache, Embedding Resilience & Telemetry
+    redis_url: str | None = Field(default=None)
+    cache_embedding_ttl_seconds: int = Field(default=86400, ge=60, le=604800)
+    cache_llm_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    embedding_timeout_ms: int = Field(default=8000, ge=500, le=60000)
+    embedding_max_retries: int = Field(default=1, ge=0, le=3)
+    telemetry_enabled: bool = Field(default=True)
+
     @field_validator("api_v1_prefix")
     @classmethod
     def _validate_api_prefix(cls, value: str) -> str:
@@ -136,7 +144,12 @@ class Settings(BaseModel):
         return cleaned
 
     @field_validator(
-        "qdrant_path", "qdrant_api_key", "llm_api_key", "gapgpt_api_key", mode="before"
+        "qdrant_path",
+        "qdrant_api_key",
+        "llm_api_key",
+        "gapgpt_api_key",
+        "redis_url",
+        mode="before",
     )
     @classmethod
     def _empty_string_to_none(cls, value: str | None) -> str | None:
@@ -176,6 +189,28 @@ class Settings(BaseModel):
                 "Hybrid ranking weights (semantic + rating + availability) must sum to 1.0."
             )
         return self
+
+    @property
+    def async_database_url(self) -> str:
+        """Convert configured database URL into an async-driver URL (asyncpg / aiosqlite)."""
+        url = self.database_url
+        if url.startswith("postgresql+psycopg://"):
+            return "postgresql+asyncpg://" + url[len("postgresql+psycopg://") :]
+        if url.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + url[len("postgresql://") :]
+        if url.startswith("sqlite:///"):
+            return "sqlite+aiosqlite:///" + url[len("sqlite:///") :]
+        return url
+
+    @property
+    def sync_database_url(self) -> str:
+        """Convert configured database URL into a sync-driver URL for Alembic and CLIs."""
+        url = self.database_url
+        if url.startswith("postgresql+asyncpg://"):
+            return "postgresql+psycopg://" + url[len("postgresql+asyncpg://") :]
+        if url.startswith("sqlite+aiosqlite:///"):
+            return "sqlite:///" + url[len("sqlite+aiosqlite:///") :]
+        return url
 
     @classmethod
     def from_env(cls, dotenv_path: Path | None = None) -> Settings:

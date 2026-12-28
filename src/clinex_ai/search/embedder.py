@@ -251,3 +251,8 @@ class FastEmbedder:
         prepared = [f"{self._query_prefix}{c}" if self._query_prefix else c for c in chunks]
         vectors = [vec.tolist() for vec in model.embed(prepared, batch_size=len(prepared))]
         return _l2_normalize_weighted_mean(vectors)
+
+    async def aembed_query(self, text: str, *, already_cleaned: bool = False) -> list[float]:
+        import asyncio
+
+        return await asyncio.to_thread(self.embed_query, text, already_cleaned=already_cleaned)

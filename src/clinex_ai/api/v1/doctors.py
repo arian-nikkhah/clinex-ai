@@ -6,10 +6,10 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from clinex_ai.api.v1.deps import get_doctor_repository, get_hybrid_search_service
-from clinex_ai.db.session import get_db
+from clinex_ai.api.v1.deps import get_async_doctor_repository, get_hybrid_search_service
+from clinex_ai.db.session import get_async_db
 from clinex_ai.schemas.common import PaginatedResponse
 from clinex_ai.schemas.doctor import DoctorFilterParams, DoctorPublic
 from clinex_ai.schemas.search import (
@@ -17,7 +17,7 @@ from clinex_ai.schemas.search import (
     DoctorSemanticSearchResponse,
 )
 from clinex_ai.search.service import HybridDoctorSearchService, SpecialtyNotFoundError
-from clinex_ai.services.doctor_service import DoctorRepositoryProtocol
+from clinex_ai.services.doctor_service import AsyncDoctorRepositoryProtocol
 
 router = APIRouter(prefix="/doctors", tags=["doctors"])
 
@@ -91,12 +91,12 @@ def parse_doctor_filters(
     response_model=PaginatedResponse[DoctorPublic],
     summary="Search and filter doctors by specialty, rating, availability, and keyword",
 )
-def list_doctors(
+async def list_doctors(
     filters: Annotated[DoctorFilterParams, Depends(parse_doctor_filters)],
-    repo: Annotated[DoctorRepositoryProtocol, Depends(get_doctor_repository)],
+    repo: Annotated[AsyncDoctorRepositoryProtocol, Depends(get_async_doctor_repository)],
 ) -> PaginatedResponse[DoctorPublic]:
     """Return a paginated, sorted list of doctors matching the given filters."""
-    items, total = repo.list_doctors(filters)
+    items, total = await repo.list_doctors(filters)
     return PaginatedResponse[DoctorPublic](
         total=total,
         limit=filters.limit,
@@ -110,14 +110,14 @@ def list_doctors(
     response_model=DoctorSemanticSearchResponse,
     summary="Semantic & hybrid ranked doctor matching from layperson symptoms",
 )
-def search_doctors_semantic(
+async def search_doctors_semantic(
     payload: DoctorSemanticSearchRequest,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_async_db)],
     search_service: Annotated[HybridDoctorSearchService, Depends(get_hybrid_search_service)],
 ) -> DoctorSemanticSearchResponse:
     """Match a layperson symptom description semantically and rank with live SQL signals."""
     try:
-        return search_service.search(db, payload)
+        return await search_service.asearch(db, payload)
     except SpecialtyNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -130,12 +130,12 @@ def search_doctors_semantic(
     response_model=DoctorPublic,
     summary="Retrieve full public profile of a doctor by ID",
 )
-def get_doctor(
+async def get_doctor(
     doctor_id: Annotated[int, Path(ge=1, description="Internal doctor ID.")],
-    repo: Annotated[DoctorRepositoryProtocol, Depends(get_doctor_repository)],
+    repo: Annotated[AsyncDoctorRepositoryProtocol, Depends(get_async_doctor_repository)],
 ) -> DoctorPublic:
     """Return a single doctor profile or 404 if not found."""
-    doctor = repo.get_doctor_by_id(doctor_id)
+    doctor = await repo.get_doctor_by_id(doctor_id)
     if doctor is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

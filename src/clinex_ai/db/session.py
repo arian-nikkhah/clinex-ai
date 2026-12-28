@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from functools import lru_cache
 from pathlib import Path
 
 from fastapi import Request
 from sqlalchemy import Engine, create_engine, event
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -153,3 +160,98 @@ def init_db(engine: Engine | None = None) -> None:
 
     target_engine = engine or get_engine()
     Base.metadata.create_all(bind=target_engine)
+
+
+# --- Phase A: Async SQLAlchemy Engine & Session Helpers (`asyncpg` / `aiosqlite`) ---
+
+_APP_ASYNC_DB_LOCK = asyncio.Lock()
+
+
+def _to_async_url(url: str) -> str:
+    if url.startswith("postgresql+psycopg://"):
+        return "postgresql+asyncpg://" + url[len("postgresql+psycopg://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+asyncpg://" + url[len("postgresql://") :]
+    if url.startswith("sqlite:///"):
+        resolved = _resolve_sqlite_url(url)
+        return "sqlite+aiosqlite:///" + resolved[len("sqlite:///") :]
+    return url
+
+
+def create_async_db_engine(
+    database_url: str,
+    *,
+    echo: bool = False,
+) -> AsyncEngine:
+    """Create an async SQLAlchemy engine using `asyncpg` (PostgreSQL) or `aiosqlite` (SQLite)."""
+    async_url = _to_async_url(database_url)
+    if async_url.startswith("sqlite+aiosqlite"):
+        if ":memory:" in async_url:
+            engine = create_async_engine(
+                async_url,
+                echo=echo,
+                connect_args={"check_same_thread": False},
+                poolclass=StaticPool,
+            )
+        else:
+            engine = create_async_engine(
+                async_url,
+                echo=echo,
+                connect_args={"check_same_thread": False},
+            )
+
+        @event.listens_for(engine.sync_engine, "connect")
+        def _enable_aiosqlite_fks(dbapi_connection: object, _connection_record: object) -> None:
+            cursor = dbapi_connection.cursor()  # type: ignore[attr-defined]
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+        return engine
+
+    return create_async_engine(
+        async_url,
+        echo=echo,
+        pool_pre_ping=True,
+    )
+
+
+def get_async_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """Build an async_sessionmaker bound to the provided AsyncEngine."""
+    return async_sessionmaker(
+        bind=engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+
+
+async def get_async_db_for_factory(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[AsyncSession, None]:
+    """Yield a transactional AsyncSession with automatic rollback on exception."""
+    async with session_factory() as session:
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise
+
+
+async def get_async_db(request: Request) -> AsyncGenerator[AsyncSession, None]:
+    """FastAPI dependency yielding an app-scoped AsyncSession."""
+    state = request.app.state
+    factory: async_sessionmaker[AsyncSession] | None = getattr(state, "async_session_factory", None)
+    if factory is None:
+        async with _APP_ASYNC_DB_LOCK:
+            factory = getattr(state, "async_session_factory", None)
+            if factory is None:
+                app_settings: Settings = getattr(state, "settings", None) or get_settings()
+                engine = create_async_db_engine(
+                    app_settings.database_url,
+                    echo=app_settings.db_echo,
+                )
+                factory = get_async_session_factory(engine)
+                state.async_db_engine = engine
+                state.async_session_factory = factory
+    async for session in get_async_db_for_factory(factory):
+        yield session

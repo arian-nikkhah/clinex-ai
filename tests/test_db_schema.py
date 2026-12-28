@@ -65,12 +65,14 @@ class TestRelationalSchema(unittest.TestCase):
                 "intake_summaries",
                 "clinical_nodes",
                 "clinical_edges",
+                "telemetry_events",
             },
         )
 
         doctor_indexes = {idx["name"] for idx in inspector.get_indexes("doctors")}
         self.assertIn("ix_doctors_filter_composite", doctor_indexes)
         self.assertIn("ix_doctors_rating", doctor_indexes)
+        self.assertIn("ix_doctors_is_online", doctor_indexes)
         self.assertNotIn("ix_doctors_specialty_id", doctor_indexes)
         self.assertNotIn("ix_doctors_is_available", doctor_indexes)
         self.assertNotIn("ix_doctors_external_id", doctor_indexes)
@@ -272,7 +274,9 @@ class TestRelationalSchema(unittest.TestCase):
             psych_id = psych.id
 
             for invalid_kwargs in (
-                {"red_flag_triggered": True, "red_flag_severity": "none"},
+                {"emergency_level": 2, "red_flag_triggered": True, "red_flag_severity": "none"},
+                {"emergency_level": 1, "red_flag_triggered": True, "red_flag_severity": "urgent"},
+                {"emergency_level": 4, "red_flag_triggered": False, "red_flag_severity": "none"},
                 {"status": "unknown_status"},
                 {"red_flag_severity": "critical"},
             ):
@@ -311,9 +315,18 @@ class TestRelationalSchema(unittest.TestCase):
                 initial_complaint="سردرد شدید و اضطراب",
                 status="completed",
                 recommended_specialty_id=psych_id,
+                emergency_level=2,
                 red_flag_triggered=True,
                 red_flag_severity="urgent",
                 detected_signals=["severe_headache"],
+                clinical_signals_json={"onset_speed": "acute_hours_days"},
+                medications_state_json=[
+                    {
+                        "canonical_generic": "Sertraline",
+                        "requires_confirmation": True,
+                        "confirmed_by_patient": False,
+                    }
+                ],
             )
             db.add(session)
             db.flush()
@@ -377,6 +390,7 @@ class TestRelationalSchema(unittest.TestCase):
         self.assertEqual(session_public.session_id, session_id)
         self.assertEqual(session_public.recommended_specialty_slug, "psychology")
         self.assertTrue(session_public.red_flag_triggered)
+        self.assertEqual(session_public.emergency_level, 2)
         self.assertEqual(session_public.red_flag_severity, "urgent")
 
         summary_record = IntakeSummaryRecord.model_validate(loaded_summary)

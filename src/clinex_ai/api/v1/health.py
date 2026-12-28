@@ -14,7 +14,7 @@ router = APIRouter(tags=["health"])
 
 
 @router.get("/health", response_model=HealthResponse, summary="Service health check")
-def health_check(
+async def health_check(
     settings: Annotated[Settings, Depends(get_active_settings)],
 ) -> HealthResponse:
     """Return service status, version, and active environment."""

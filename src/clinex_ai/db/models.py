@@ -92,6 +92,7 @@ class Doctor(Base):
             "is_available",
             sa.desc("rating"),
         ),
+        Index("ix_doctors_is_online", "is_online"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -160,7 +161,7 @@ class Doctor(Base):
 
 
 class TriageSession(Base):
-    """Skeleton table for conversational intake & triage sessions (used in Phase 3)."""
+    """Conversational intake & 4-level triage session memory table (Phase A / Phase 3)."""
 
     __tablename__ = "triage_sessions"
     __table_args__ = (
@@ -169,18 +170,34 @@ class TriageSession(Base):
             name="valid_status",
         ),
         CheckConstraint(
-            "red_flag_severity IN ('none', 'urgent', 'emergency')",
+            "emergency_level >= 0 AND emergency_level <= 3",
+            name="valid_emergency_level",
+        ),
+        CheckConstraint(
+            "red_flag_severity IN ('none', 'soft_screening', 'urgent', 'emergency')",
             name="valid_red_flag_severity",
         ),
         CheckConstraint(
             or_(
                 sa.and_(
+                    sa.column("emergency_level", Integer) == 0,
                     sa.column("red_flag_triggered", Boolean) == false(),
                     sa.column("red_flag_severity", String(16)) == sa.text("'none'"),
                 ),
                 sa.and_(
+                    sa.column("emergency_level", Integer) == 1,
+                    sa.column("red_flag_triggered", Boolean) == false(),
+                    sa.column("red_flag_severity", String(16)) == sa.text("'soft_screening'"),
+                ),
+                sa.and_(
+                    sa.column("emergency_level", Integer) == 2,
                     sa.column("red_flag_triggered", Boolean) == true(),
-                    sa.column("red_flag_severity", String(16)).in_(("urgent", "emergency")),
+                    sa.column("red_flag_severity", String(16)) == sa.text("'urgent'"),
+                ),
+                sa.and_(
+                    sa.column("emergency_level", Integer) == 3,
+                    sa.column("red_flag_triggered", Boolean) == true(),
+                    sa.column("red_flag_severity", String(16)) == sa.text("'emergency'"),
                 ),
             ),
             name="red_flag_consistency",
@@ -203,6 +220,9 @@ class TriageSession(Base):
         nullable=True,
         index=True,
     )
+    emergency_level: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sa.text("0")
+    )
     red_flag_triggered: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
@@ -210,6 +230,12 @@ class TriageSession(Base):
         String(16), nullable=False, default="none", server_default=sa.text("'none'")
     )
     detected_signals: Mapped[list[str]] = mapped_column(
+        JSONVariant, nullable=False, default=list, server_default=sa.text("'[]'")
+    )
+    clinical_signals_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONVariant, nullable=True
+    )
+    medications_state_json: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONVariant, nullable=False, default=list, server_default=sa.text("'[]'")
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -322,6 +348,9 @@ class IntakeSummary(Base):
     clarifying_qa: Mapped[list[dict[str, str | list[str]]]] = mapped_column(
         JSONVariant, nullable=False, default=list, server_default=sa.text("'[]'")
     )
+    confirmed_medications_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONVariant, nullable=False, default=list, server_default=sa.text("'[]'")
+    )
     red_flag_noted: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
@@ -414,3 +443,63 @@ class ClinicalEdge(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now, server_default=func.now()
     )
+
+
+class TelemetryEvent(Base):
+    """PII-free structured operational telemetry for Data Flywheel & SLA monitoring (Phase A)."""
+
+    __tablename__ = "telemetry_events"
+    __table_args__ = (
+        CheckConstraint(
+            "emergency_level >= 0 AND emergency_level <= 3",
+            name="valid_telemetry_emergency_level",
+        ),
+        CheckConstraint("query_length >= 0", name="query_length_non_negative"),
+        CheckConstraint("result_count >= 0", name="result_count_non_negative"),
+        CheckConstraint("latency_total_ms >= 0.0", name="latency_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utc_now,
+        server_default=func.now(),
+        index=True,
+    )
+    query_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    query_length: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    specialty_filter: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    emergency_level: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=sa.text("0")
+    )
+    confidence_gate_escalated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    confidence_gate_triggers_json: Mapped[list[str]] = mapped_column(
+        JSONVariant, nullable=False, default=list, server_default=sa.text("'[]'")
+    )
+    fail_open_triggered: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    degraded_mode: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    degraded_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    embedding_cache_hit: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    llm_cache_hit: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    top_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    specialty_margin: Mapped[float | None] = mapped_column(Float, nullable=True)
+    result_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    latency_total_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    stage_latencies_json: Mapped[dict[str, float]] = mapped_column(
+        JSONVariant, nullable=False, default=dict, server_default=sa.text("'{}'")
+    )
+    embedding_model: Mapped[str] = mapped_column(String(128), nullable=False)
+    online_llm_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    enrichment_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    collection_alias: Mapped[str | None] = mapped_column(String(128), nullable=True)

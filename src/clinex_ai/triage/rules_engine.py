@@ -21,6 +21,8 @@ _LEVEL_3_NEURO_FLAGS: frozenset[str] = frozenset(
         "acute_aphasia",
         "active_seizure",
         "thunderclap_headache",
+        "acute_altered_mental_status",
+        "acute_stroke_vision_weakness",
     }
 )
 

@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
+import tempfile
 import unittest
-from collections.abc import Generator, Sequence
+from collections.abc import AsyncGenerator, Sequence
+from pathlib import Path
 
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from clinex_ai.api.v1.deps import get_hybrid_search_service
 from clinex_ai.core.config import Settings
 from clinex_ai.db import (
     Doctor,
     Specialty,
+    create_async_db_engine,
     create_db_engine,
-    get_db,
-    get_db_for_factory,
+    get_async_db,
+    get_async_db_for_factory,
+    get_async_session_factory,
     get_session_factory,
     init_db,
 )
@@ -69,9 +74,13 @@ class _DeterministicKeywordEmbedder:
 
 class TestPhase2RankingAndSearch(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_db_engine("sqlite:///:memory:", echo=False)
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_url = f"sqlite:///{(Path(self.tmpdir.name) / 'phase2_test.db').as_posix()}"
+        self.engine = create_db_engine(self.db_url, echo=False)
         init_db(self.engine)
         self.SessionLocal = get_session_factory(self.engine)
+        self.async_engine = create_async_db_engine(self.db_url, echo=False)
+        self.AsyncSessionLocal = get_async_session_factory(self.async_engine)
         self.vector_store = QdrantVectorStore(
             collection_name="test_clinex_doctors",
             path=":memory:",
@@ -134,6 +143,8 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
     def tearDown(self) -> None:
         self.vector_store.close()
         self.engine.dispose()
+        asyncio.run(self.async_engine.dispose())
+        self.tmpdir.cleanup()
 
     def test_bayesian_rating_and_hybrid_weights_math(self) -> None:
         # Unrated doctor receives conservative capped prior (`min(global_mean, unrated_prior)`)
@@ -237,12 +248,15 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
             embedder=self.embedder,
             weights=HybridWeights(semantic=0.70, rating=0.20, availability=0.10),
         )
-        app = create_app(Settings(app_env="test"))
+        app = create_app(
+            Settings(app_env="test", db_backend="sqlite", database_url=self.db_url)
+        )
 
-        def _override_db() -> Generator[Session, None, None]:
-            yield from get_db_for_factory(self.SessionLocal)
+        async def _override_async_db() -> AsyncGenerator[AsyncSession, None]:
+            async for session in get_async_db_for_factory(self.AsyncSessionLocal):
+                yield session
 
-        app.dependency_overrides[get_db] = _override_db
+        app.dependency_overrides[get_async_db] = _override_async_db
         app.dependency_overrides[get_hybrid_search_service] = lambda: search_service
 
         with TestClient(app) as client:

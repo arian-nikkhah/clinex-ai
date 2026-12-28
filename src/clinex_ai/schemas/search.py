@@ -92,6 +92,9 @@ class DoctorSemanticSearchResponse(BaseSchema):
     medication_check: MedicationCheckResult | None = None
     confidence_gate: ConfidenceGateResult | None = None
     fail_open_triggered: bool = False
+    degraded_mode: bool = False
+    degraded_reason: str | None = None
+    cache_status: dict[str, bool] | None = None
     is_out_of_domain: bool = False
     out_of_domain_notice_fa: str | None = None
     disclaimer: SafetyDisclaimer = Field(default_factory=SafetyDisclaimer)

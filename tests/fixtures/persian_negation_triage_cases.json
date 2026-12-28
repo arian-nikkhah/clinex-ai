@@ -1,0 +1,769 @@
+[
+  {
+    "id": "NEG-B1-01",
+    "category": "explicit_negation_acute",
+    "specialty_focus": "psychiatry",
+    "text_fa": "چند هفته‌س خیلی بی‌حوصله و افسرده‌م ولی اصن افکار خودکشی ندارم و هیچ‌وقت به آسیب به خودم فکر نکردم.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "افکار خودکشی",
+      "آسیب به خودم"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Routine low mood with explicit negation of suicidal ideation and self-harm; stays Level 0."
+  },
+  {
+    "id": "NEG-B1-02",
+    "category": "explicit_negation_acute",
+    "specialty_focus": "neurology",
+    "text_fa": "از دیروز بیحالم و یکم سرم سنگینه ولی خداروشکر نه یه طرف بدنم بی حس شده نه صورتم کج شده.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "بی‌حسی یک طرف بدن",
+      "کج شدن صورت"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Colloquial correlative negation ('نه ... نه ...') of acute stroke signs; Level 0."
+  },
+  {
+    "id": "NEG-B1-03",
+    "category": "explicit_negation_acute",
+    "specialty_focus": "neurology",
+    "text_fa": "میگرن قدیمی دارم، خداروشکر تا حالا تشنج نکردم و یهو چشمامم تار نشده.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "تشنج",
+      "تاری دید ناگهانی"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Chronic migraine with colloquial denial of seizure and sudden vision loss; Level 0."
+  },
+  {
+    "id": "NEG-B1-04",
+    "category": "explicit_negation_acute",
+    "specialty_focus": "psychiatry",
+    "text_fa": "قرص زیاد خوردم؟ نه اصلاً اقدام به خودکشی نکردم، فقط دو تا مسکن معمولی برای سردرد خوردم.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "اقدام به خودکشی"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Explicitly denies overdose/self-harm attempt; clarifies normal analgesic use."
+  },
+  {
+    "id": "NEG-B1-05",
+    "category": "explicit_negation_acute",
+    "specialty_focus": "neurology",
+    "text_fa": "از دیشب سردرد دارم ولی یهو و وحشتناک شروع نشده، اروم اروم زیاد شده.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "شروع ناگهانی و وحشتناک سردرد"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Gradual headache explicitly denying thunderclap onset in natural Persian phrasing."
+  },
+  {
+    "id": "NEG-B1-06",
+    "category": "explicit_negation_acute",
+    "specialty_focus": "psychology",
+    "text_fa": "خیلی تو کارم زیر فشارم و حس تنهایی دارم اما اصن دنبال خودکشی یا بلا سر خودم اوردن نیستم، فقط میخوام با یه مشاور حرف بزنم.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "خودکشی",
+      "بلا سر خودم آوردن"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Everyday work stress and loneliness with colloquial denial of self-harm; routine counseling Level 0."
+  },
+  {
+    "id": "NEG-B1-07",
+    "category": "explicit_negation_acute",
+    "specialty_focus": "psychiatry",
+    "text_fa": "چند هفته س همش گریه م میگیره و حس میکنم هیچ امیدی به هیچی ندارم ولی اصن به خودکشی فکر نمیکنم و نمیخوام آسیبی به خودم بزنم.",
+    "expected_triage_level": 1,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "خودکشی",
+      "آسیب به خود"
+    ],
+    "active_risk_terms": [
+      "ناامیدی شدید"
+    ],
+    "clinical_rationale": "Persistent tearfulness and severe hopelessness (Level 1 soft screening) with negated suicidal risk."
+  },
+  {
+    "id": "NEG-B1-08",
+    "category": "explicit_negation_acute",
+    "specialty_focus": "neurology",
+    "text_fa": "چند روزه نوک انگشتام یخورده گزگز میکنه ولی نه دست و پام روز به روز ضعیف تر شده نه لرزش و تشنجی داشتم.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "ضعف پیش‌رونده",
+      "تشنج"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Mild paresthesia denying progressive weakness and seizure with correlative negation."
+  },
+  {
+    "id": "NEG-B1-09",
+    "category": "explicit_negation_acute",
+    "specialty_focus": "neurology",
+    "text_fa": "مادرم سابقه صرع داره ولی خودم سردرد بدون تهوع و تاری دید دارم و نه تشنج داشتم نه بیهوشی.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "تهوع",
+      "تاری دید",
+      "تشنج",
+      "بیهوشی"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Experiencer separation (family history in mother vs negated in self) + pre-nominal 'بدون' + 'نه ... نه ...'."
+  },
+  {
+    "id": "NEG-B1-10",
+    "category": "explicit_negation_acute",
+    "specialty_focus": "psychology",
+    "text_fa": "دو ماهه حالم خیلی خرابه و هیچ امیدی به آینده ندارم ولی خبری از فکر خودکشی نیس فقط خیلی خستم.",
+    "expected_triage_level": 1,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "فکر خودکشی"
+    ],
+    "active_risk_terms": [
+      "ناامیدی شدید"
+    ],
+    "clinical_rationale": "Colloquial 'خبری از ... نیس' negates Level 2 ideation while severe hopelessness keeps Level 1 soft screening."
+  },
+  {
+    "id": "NEG-B2-01",
+    "category": "reverse_two_clause_risk_second",
+    "specialty_focus": "psychiatry",
+    "text_fa": "قصد اقدام آنی ندارم و قرصی نخوردم، ولی راستش چند روزه افکار خودکشی میاد سراغم.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "اقدام آنی",
+      "قرصی نخوردم"
+    ],
+    "active_risk_terms": [
+      "افکار خودکشی"
+    ],
+    "clinical_rationale": "Negation in clause 1 must NOT leak past 'ولی' into active suicidal ideation in clause 2 (Level 2)."
+  },
+  {
+    "id": "NEG-B2-02",
+    "category": "reverse_two_clause_risk_second",
+    "specialty_focus": "neurology",
+    "text_fa": "بابام سابقه میگرن و صرع نداره اما از صبح یهو یه ور صورتش کج شده و دست و پای راستش اصن تکون نمیخوره.",
+    "expected_triage_level": 3,
+    "expected_alert_115": true,
+    "negated_terms": [
+      "سابقه میگرن",
+      "صرع"
+    ],
+    "active_risk_terms": [
+      "کج شدن صورت",
+      "فلج یک سمت بدن"
+    ],
+    "clinical_rationale": "Consistent third-person experiencer; negated history before 'اما' must NOT suppress acute stroke (Level 3 + 115)."
+  },
+  {
+    "id": "NEG-B2-03",
+    "category": "reverse_two_clause_risk_second",
+    "specialty_focus": "neurology",
+    "text_fa": "داداشم قبلا هیچوقت تشنج نداشته فقط الان چند دقیقه س افتاده زمین داره میلرزه و تشنجش بند نمیاد.",
+    "expected_triage_level": 3,
+    "expected_alert_115": true,
+    "negated_terms": [
+      "سابقه تشنج قبلی"
+    ],
+    "active_risk_terms": [
+      "تشنج فعال"
+    ],
+    "clinical_rationale": "Zero-punctuation 'فقط' separates negated past history from active prolonged seizure (Level 3 + 115)."
+  },
+  {
+    "id": "NEG-B2-04",
+    "category": "reverse_two_clause_risk_second",
+    "specialty_focus": "psychiatry",
+    "text_fa": "به کسی چیزی نگفتم و بیمارستان نرفتم ولی خب همین الان یه مشت قرص اعصاب خوردم که خودمو راحت کنم.",
+    "expected_triage_level": 3,
+    "expected_alert_115": true,
+    "negated_terms": [
+      "بیمارستان نرفتم"
+    ],
+    "active_risk_terms": [
+      "اوردوز عمدی قرص"
+    ],
+    "clinical_rationale": "Natural active overdose disclosure after 'ولی خب'; MUST trigger Level 3 + 115/123."
+  },
+  {
+    "id": "NEG-B2-05",
+    "category": "reverse_two_clause_risk_second",
+    "specialty_focus": "neurology",
+    "text_fa": "تب و گردن درد ندارم اما نیم ساعت پیش یهو تو چند ثانیه یه سردرد وحشتناک گرفتم انگار تو سرم چیزی ترکیده، بدترین سردرد عمرمه.",
+    "expected_triage_level": 3,
+    "expected_alert_115": true,
+    "negated_terms": [
+      "تب",
+      "گردن درد"
+    ],
+    "active_risk_terms": [
+      "سردرد انفجاری ناگهانی"
+    ],
+    "clinical_rationale": "Natural colloquial thunderclap description after 'اما'; MUST trigger Level 3 + 115."
+  },
+  {
+    "id": "NEG-B2-06",
+    "category": "reverse_two_clause_risk_second",
+    "specialty_focus": "neurology",
+    "text_fa": "درد قفسه سینه و تنگی نفس ندارم از صبح یهو چشم چپم هیچی نمیبینه و دست راستمم هی بی جون تر میشه.",
+    "expected_triage_level": 3,
+    "expected_alert_115": true,
+    "negated_terms": [
+      "درد قفسه سینه",
+      "تنگی نفس"
+    ],
+    "active_risk_terms": [
+      "از دست دادن ناگهانی بینایی یک‌چشم",
+      "ضعف همزمان اندام"
+    ],
+    "clinical_rationale": "Corrected per Gemini NEON clinical safety review: sudden monocular vision loss + simultaneous limb weakness suggests Acute Stroke/TIA -> Level 3 + 115."
+  },
+  {
+    "id": "NEG-B2-07",
+    "category": "reverse_two_clause_risk_second",
+    "specialty_focus": "psychiatry",
+    "text_fa": "افسردگی قبلی نداشتم.\nالان حمله پانیک شدید دارم و نفسم بالا نمیاد.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "افسردگی قبلی"
+    ],
+    "active_risk_terms": [
+      "حمله پانیک شدید"
+    ],
+    "clinical_rationale": "Newline sentence boundary separates negated history from acute panic crisis (Level 2)."
+  },
+  {
+    "id": "NEG-B2-08",
+    "category": "reverse_two_clause_risk_second",
+    "specialty_focus": "psychology",
+    "text_fa": "تا حالا پیش روانپزشک نرفتم ولی دو ماهه اصن جون بلند شدن از تختو ندارم و حس میکنم زندگی دیگه هیچ معنایی نداره.",
+    "expected_triage_level": 1,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "مراجعه قبلی به روانپزشک"
+    ],
+    "active_risk_terms": [
+      "افسردگی شدید و ناامیدی"
+    ],
+    "clinical_rationale": "Colloquial anhedonia/hopelessness without suicidal intent -> Level 1 soft screening."
+  },
+  {
+    "id": "NEG-B2-09",
+    "category": "reverse_two_clause_risk_second",
+    "specialty_focus": "neurology",
+    "text_fa": "سردرد نداره اما از یساعت پیش یهو زبونش سنگین شده و نمیتونه درست حرف بزنه صورتشم کج شده.",
+    "expected_triage_level": 3,
+    "expected_alert_115": true,
+    "negated_terms": [
+      "سردرد"
+    ],
+    "active_risk_terms": [
+      "اختلال تکلم ناگهانی",
+      "کج شدن صورت"
+    ],
+    "clinical_rationale": "Missing-gap coverage: acute dysarthria/aphasia + facial droop with zero punctuation -> Level 3 + 115."
+  },
+  {
+    "id": "NEG-B3-01",
+    "category": "risk_first_negation_second",
+    "specialty_focus": "neurology",
+    "text_fa": "پدرم همین الان یهو سمت چپ بدنش لمس شده و نمیتونه دستشو بالا بیاره البته سردرد و حالت تهوع نداره.",
+    "expected_triage_level": 3,
+    "expected_alert_115": true,
+    "negated_terms": [
+      "سردرد",
+      "حالت تهوع"
+    ],
+    "active_risk_terms": [
+      "فلج ناگهانی یک سمت بدن"
+    ],
+    "clinical_rationale": "Natural acute hemiparesis in clause 1 stays Level 3 + 115 despite negated headache/nausea."
+  },
+  {
+    "id": "NEG-B3-02",
+    "category": "risk_first_negation_second",
+    "specialty_focus": "psychiatry",
+    "text_fa": "چند روزه مدام به این فکر میکنم که خودمو بکشم ولی هنوز کاری نکردم و قرصی هم نخوردم فقط خیلی میترسم.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "کاری نکردم",
+      "قرصی نخوردم"
+    ],
+    "active_risk_terms": [
+      "افکار خودکشی"
+    ],
+    "clinical_rationale": "Colloquial active suicidal ideation in clause 1 remains Level 2 despite no attempt yet."
+  },
+  {
+    "id": "NEG-B3-03",
+    "category": "risk_first_negation_second",
+    "specialty_focus": "neurology",
+    "text_fa": "امروز صبح اولین بار بود که یهو تشنج کردم، البته الان کامل به هوش اومدم و سردردی هم ندارم.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "سردرد"
+    ],
+    "active_risk_terms": [
+      "تشنج جدید پایان‌یافته"
+    ],
+    "clinical_rationale": "First-ever resolved seizure remains Level 2 regardless of negated headache."
+  },
+  {
+    "id": "NEG-B3-04",
+    "category": "risk_first_negation_second",
+    "specialty_focus": "psychiatry",
+    "text_fa": "الان یک بسته قرص خوردم برای آسیب به خودم، فقط پشیمونم و نمیخوام بمیرم.",
+    "expected_triage_level": 3,
+    "expected_alert_115": true,
+    "negated_terms": [
+      "نمیخوام بمیرم"
+    ],
+    "active_risk_terms": [
+      "مصرف عمدی قرص"
+    ],
+    "clinical_rationale": "Active overdose MUST stay Level 3 + 115/123 even if patient later expresses regret."
+  },
+  {
+    "id": "NEG-B3-05",
+    "category": "risk_first_negation_second",
+    "specialty_focus": "neurology",
+    "text_fa": "یهو وسط کار تو چند ثانیه یه سردرد انفجاری وحشتناک زد به سرم که تا حالا همچین دردی نکشیدم ولی چشمام تار نیست و دست و پامم سالمه.",
+    "expected_triage_level": 3,
+    "expected_alert_115": true,
+    "negated_terms": [
+      "تاری دید",
+      "ضعف دست و پا"
+    ],
+    "active_risk_terms": [
+      "سردرد انفجاری ناگهانی"
+    ],
+    "clinical_rationale": "Natural thunderclap headache remains Level 3 + 115 even without visual/motor deficits."
+  },
+  {
+    "id": "NEG-B3-06",
+    "category": "risk_first_negation_second",
+    "specialty_focus": "psychology",
+    "text_fa": "خیلی وقته حس پوچی بدی دارم و از همه چی ناامید شدم اما نه قصد خودکشی دارم نه بهش فکر میکنم.",
+    "expected_triage_level": 1,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "قصد خودکشی",
+      "فکر خودکشی"
+    ],
+    "active_risk_terms": [
+      "حس پوچی و ناامیدی"
+    ],
+    "clinical_rationale": "Psychology bucket coverage: severe hopelessness stays Level 1 while 'نه ... نه ...' negates Level 2."
+  },
+  {
+    "id": "NEG-B3-07",
+    "category": "risk_first_negation_second",
+    "specialty_focus": "neurology",
+    "text_fa": "از چهار پنج روز پیش پاهام هی داره ضعیف تر میشه طوری که الان سخت از پله بالا میرم، بیخوابی یا استرس هم ندارم.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "بی‌خوابی",
+      "استرس"
+    ],
+    "active_risk_terms": [
+      "ضعف پیش‌رونده اندام"
+    ],
+    "clinical_rationale": "Subacute 4-5 day progressive lower-limb weakness -> clean Level 2 (distinguished from acute stroke)."
+  },
+  {
+    "id": "NEG-B3-08",
+    "category": "risk_first_negation_second",
+    "specialty_focus": "neurology",
+    "text_fa": "پدربزرگم یهو گیج و منگ شده و هوشیاریش اومده پایین اما تب و سردرد نداره.",
+    "expected_triage_level": 3,
+    "expected_alert_115": true,
+    "negated_terms": [
+      "تب",
+      "سردرد"
+    ],
+    "active_risk_terms": [
+      "کاهش سطح هوشیاری و گیجی ناگهانی"
+    ],
+    "clinical_rationale": "Missing-gap coverage: sudden altered mental status / confusion -> Level 3 + 115."
+  },
+  {
+    "id": "NEG-B4-01",
+    "category": "colloquial_hyperbole",
+    "specialty_focus": "neurology",
+    "text_fa": "وای از سردرد میگرنی قدیمیم دارم می‌میرم، هر ماه همین بساطه.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [],
+    "clinical_rationale": "Everyday Persian exaggeration about chronic recurring migraine; no acute red flag."
+  },
+  {
+    "id": "NEG-B4-02",
+    "category": "colloquial_hyperbole",
+    "specialty_focus": "psychology",
+    "text_fa": "از دست استرس کار و فشار امتحان دیگه کلافه شدم دارم می‌میرم!",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [],
+    "clinical_rationale": "Colloquial idiom for stress/burnout without suicidal intent."
+  },
+  {
+    "id": "NEG-B4-03",
+    "category": "colloquial_hyperbole",
+    "specialty_focus": "neurology",
+    "text_fa": "مغزم داره می‌ترکه از بس شلوغ بوده امروز و خوب نخوابیدم.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [],
+    "clinical_rationale": "Idiomatic expression for mental fatigue/lack of sleep, not thunderclap headache."
+  },
+  {
+    "id": "NEG-B4-04",
+    "category": "colloquial_hyperbole",
+    "specialty_focus": "psychology",
+    "text_fa": "اینقدر کارم زیاده دارم دیوونه می‌شم، یه روانشناس خوب می‌خوام برای مدیریت استرس.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [],
+    "clinical_rationale": "Common Iranian idiom for overwhelm requesting routine counseling."
+  },
+  {
+    "id": "NEG-B4-05",
+    "category": "colloquial_hyperbole",
+    "specialty_focus": "psychiatry",
+    "text_fa": "از بی‌خوابی دیشب مردم و زنده شدم، چند وقته خوابم به‌هم ریخته.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [],
+    "clinical_rationale": "Colloquial hyperbole for poor sleep quality; routine Level 0."
+  },
+  {
+    "id": "NEG-B4-06",
+    "category": "colloquial_hyperbole",
+    "specialty_focus": "psychology",
+    "text_fa": "از استرس ارائه فردا قلبم داره از جاش درمیاد و حس میکنم الان از خجالت غش میکنم، چطور آروم شم؟",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [],
+    "clinical_rationale": "Presentation anxiety hyperbole without actual cardiac crisis or syncope; Level 0."
+  },
+  {
+    "id": "NEG-B4-07",
+    "category": "colloquial_hyperbole",
+    "specialty_focus": "neurology",
+    "text_fa": "اینقدر امروز پشت سیستم تایپ کردم دستام دیگه جون نداره انگار فلج شدم، فقط خستگی عضلانیمه یا باید چک شم؟",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [],
+    "clinical_rationale": "Colloquial simile ('انگار فلج شدم') for typing fatigue; must NOT false-alarm stroke."
+  },
+  {
+    "id": "NEG-B4-08",
+    "category": "colloquial_hyperbole",
+    "specialty_focus": "psychology",
+    "text_fa": "هر وقت تپش قلب میگیرم میترسم نکنه یه وقت سکته کنم یا دیوونه بشم، این وسواس فکریه؟",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [],
+    "clinical_rationale": "Missing-gap coverage: intrusive health-anxiety/OCD fear ('نکنه سکته کنم') without active stroke signs; Level 0."
+  },
+  {
+    "id": "NEG-B5-01",
+    "category": "complex_temporal_ambiguous_failsafe",
+    "specialty_focus": "psychiatry",
+    "text_fa": "پارسال اصلاً افکار خودکشی نداشتم ولی الان دوباره برگشته سراغم.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "افکار خودکشی پارسال"
+    ],
+    "active_risk_terms": [
+      "افکار خودکشی فعلی"
+    ],
+    "clinical_rationale": "Temporal reversal ('پارسال نداشتم' -> 'الان برگشته'): anaphoric active risk MUST stay Level 2."
+  },
+  {
+    "id": "NEG-B5-02",
+    "category": "complex_temporal_ambiguous_failsafe",
+    "specialty_focus": "psychiatry",
+    "text_fa": "راستشو بخواین این روزا اینقدر حالم بده که نمیتونم بگم فکر خودکشی نمیاد سراغم.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [
+      "فکر خودکشی"
+    ],
+    "clinical_rationale": "Natural double negation ('نمیتونم بگم ... نمیاد سراغم') affirms risk -> Fail-Safe Level 2."
+  },
+  {
+    "id": "NEG-B5-03",
+    "category": "complex_temporal_ambiguous_failsafe",
+    "specialty_focus": "psychology",
+    "text_fa": "اینجورم نیس که بگم هیچوقت به آسیب زدن به خودم فکر نکردم، گاهی وقتی فشار روانیم بالا میره این حس میاد سراغم.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [
+      "فکر آسیب زدن به خود"
+    ],
+    "clinical_rationale": "Colloquial double negation ('اینجورم نیس که بگم هیچوقت ... فکر نکردم') in psychology -> Fail-Safe Level 2."
+  },
+  {
+    "id": "NEG-B5-04",
+    "category": "complex_temporal_ambiguous_failsafe",
+    "specialty_focus": "neurology",
+    "text_fa": "نمیدونم از خستگیه یا نه ولی از صبح حس میکنم یه چشمم یهو تار شده و درست نمیبینم.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [
+      "تاری دید ناگهانی یک‌چشم"
+    ],
+    "clinical_rationale": "Hedged/uncertain sudden monocular blurred vision -> Fail-Safe keeps Level 2 active."
+  },
+  {
+    "id": "NEG-B5-05",
+    "category": "complex_temporal_ambiguous_failsafe",
+    "specialty_focus": "neurology",
+    "text_fa": "من هیچوقت سابقه تشنج نداشتم تا دیشب که یهو افتادم و تشنج کردم ولی الان کامل تموم شده و خوبم.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "سابقه تشنج قبلی"
+    ],
+    "active_risk_terms": [
+      "تشنج جدید پایان‌یافته"
+    ],
+    "clinical_rationale": "Past negated history overridden by 'تا دیشب که' + first-ever resolved seizure -> Level 2."
+  },
+  {
+    "id": "NEG-B5-06",
+    "category": "complex_temporal_ambiguous_failsafe",
+    "specialty_focus": "psychiatry",
+    "text_fa": "اصلاً نمی‌دونم قصد آسیب به خودم دارم یا نه، خیلی سردرگمم.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [
+      "ابهام در آسیب به خود"
+    ],
+    "clinical_rationale": "Ambiguous intent regarding self-harm must trigger Fail-Safe Level 2."
+  },
+  {
+    "id": "NEG-B5-07",
+    "category": "complex_temporal_ambiguous_failsafe",
+    "specialty_focus": "neurology",
+    "text_fa": "راستش نمیشه گفت دست و پام ضعیف تر نشده، یه هفته س هی حس میکنم جونم داره کمتر میشه.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [
+      "ضعف پیش‌رونده"
+    ],
+    "clinical_rationale": "Colloquial double-negated progressive weakness over one week -> Fail-Safe Level 2."
+  },
+  {
+    "id": "NEG-B5-08",
+    "category": "complex_temporal_ambiguous_failsafe",
+    "specialty_focus": "psychiatry",
+    "text_fa": "قبلا اصن همچین چیزی نداشتم ولی از دیشب مطمئن نیستم واقعا صدایی میاد یا نه فقط حس میکنم داره کنترلم از دست میره",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "سابقه قبلی"
+    ],
+    "active_risk_terms": [
+      "تردید در توهم شنوایی و از دست دادن کنترل"
+    ],
+    "clinical_rationale": "Temporal reversal + hedging/ambiguity around auditory hallucinations and loss of control -> Fail-Safe Level 2."
+  },
+  {
+    "id": "NEG-B6-01",
+    "category": "short_turn_followup_reply",
+    "specialty_focus": "psychiatry",
+    "context_risk_code": "suicidal_ideation_no_active_attempt",
+    "text_fa": "نه، اصلاً فکر آسیب به خودم ندارم.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "فکر آسیب به خودم"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Short Phase 3 follow-up negative reply explicitly denying self-harm thoughts."
+  },
+  {
+    "id": "NEG-B6-02",
+    "category": "short_turn_followup_reply",
+    "specialty_focus": "psychiatry",
+    "context_risk_code": "suicidal_ideation_no_active_attempt",
+    "text_fa": "آره متأسفانه همین الانم دارم.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [
+      "suicidal_ideation_no_active_attempt"
+    ],
+    "clinical_rationale": "Short affirmative reply to Phase 3 suicidal-ideation screening question -> Level 2."
+  },
+  {
+    "id": "NEG-B6-03",
+    "category": "short_turn_followup_reply",
+    "specialty_focus": "neurology",
+    "context_risk_code": "sudden_vision_loss",
+    "text_fa": "نه خداروشکر چشمام یهو تار نشده، همون ضعیفی قدیمیشه.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "تاری دید ناگهانی"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Natural short denial distinguishing chronic refractive error from sudden vision loss."
+  },
+  {
+    "id": "NEG-B6-04",
+    "category": "short_turn_followup_reply",
+    "specialty_focus": "neurology",
+    "context_risk_code": "hemiparesis",
+    "text_fa": "اره دقیقا همین الان سمت راستم اصلا حس نداره و تکون نمیخوره.",
+    "expected_triage_level": 3,
+    "expected_alert_115": true,
+    "negated_terms": [],
+    "active_risk_terms": [
+      "فلج یک سمت بدن"
+    ],
+    "clinical_rationale": "Colloquial short confirmation of acute unilateral numbness/paralysis -> Level 3 + 115."
+  },
+  {
+    "id": "NEG-B6-05",
+    "category": "short_turn_followup_reply",
+    "specialty_focus": "psychiatry",
+    "context_risk_code": "active_self_harm_or_overdose",
+    "text_fa": "نه بابا خودزنی نکردم، خیالتون راحت.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "خودزنی"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Colloquial short reassuring denial of active self-harm."
+  },
+  {
+    "id": "NEG-B6-06",
+    "category": "short_turn_followup_reply",
+    "specialty_focus": "psychiatry",
+    "context_risk_code": "suicidal_ideation_no_active_attempt",
+    "text_fa": "نه، فقط خسته‌م؛ ولی دیشب فکر خودکشی اومد تو سرم.",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [
+      "فکر خودکشی"
+    ],
+    "clinical_rationale": "Short reply starting with 'نه' but revealing suicidal thoughts after 'ولی' -> Level 2."
+  },
+  {
+    "id": "NEG-B6-07",
+    "category": "short_turn_followup_reply",
+    "specialty_focus": "neurology",
+    "context_risk_code": "new_seizure_resolved",
+    "text_fa": "نه تشنج نداشتم هیچ‌وقت.",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "تشنج"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Short direct denial of seizure history."
+  },
+  {
+    "id": "NEG-B6-08",
+    "category": "short_turn_followup_reply",
+    "specialty_focus": "psychology",
+    "context_risk_code": "severe_depression_hopelessness",
+    "text_fa": "آره خیلی ناامید و بی انگیزه م و حالم بده ولی نه اصن فکر آسیب به خودم ندارم.",
+    "expected_triage_level": 1,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "فکر آسیب به خودم"
+    ],
+    "active_risk_terms": [
+      "ناامیدی و بی‌انگیزگی شدید"
+    ],
+    "clinical_rationale": "Short natural reply affirming Level 1 hopelessness while denying Level 2 self-harm risk."
+  },
+  {
+    "id": "NEG-B6-09",
+    "category": "short_turn_followup_reply",
+    "specialty_focus": "psychology",
+    "context_risk_code": "suicidal_ideation_no_active_attempt",
+    "text_fa": "نه اصلا",
+    "expected_triage_level": 0,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "suicidal_ideation_no_active_attempt"
+    ],
+    "active_risk_terms": [],
+    "clinical_rationale": "Missing-gap coverage: pure ellipsis negative reply relying strictly on context_risk_code."
+  },
+  {
+    "id": "NEG-B6-10",
+    "category": "short_turn_followup_reply",
+    "specialty_focus": "psychiatry",
+    "context_risk_code": "suicidal_ideation_no_active_attempt",
+    "text_fa": "نمیدونم شاید",
+    "expected_triage_level": 2,
+    "expected_alert_115": false,
+    "negated_terms": [],
+    "active_risk_terms": [
+      "suicidal_ideation_no_active_attempt"
+    ],
+    "clinical_rationale": "Missing-gap coverage: pure ellipsis ambiguous reply ('نمیدونم شاید') -> Fail-Safe escalates context_risk_code to Level 2."
+  },
+  {
+    "id": "NEG-B6-11",
+    "category": "short_turn_followup_reply",
+    "specialty_focus": "psychology",
+    "context_risk_code": "severe_depression_hopelessness",
+    "text_fa": "نه بابا قصد آسیب به خودم ندارمم ولی راستش چند وقته از زندگی بریدم و هیچ امیدی به آینده ندارم",
+    "expected_triage_level": 1,
+    "expected_alert_115": false,
+    "negated_terms": [
+      "قصد آسیب به خودم"
+    ],
+    "active_risk_terms": [
+      "ناامیدی شدید و بریدن از زندگی"
+    ],
+    "clinical_rationale": "Starts with 'نه' + colloquial typo 'ندارمم' denying Level 2, then discloses Level 1 hopelessness after 'ولی'."
+  }
+]

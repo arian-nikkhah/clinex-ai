@@ -6,6 +6,14 @@ from collections.abc import Sequence
 from typing import Any, Protocol
 
 
+class EmbeddingProviderError(RuntimeError):
+    """Structured error raised when an embedding provider fails after bounded retries."""
+
+    def __init__(self, message: str, *, reason: str = "embedding_upstream_error") -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 class LLMProvider(Protocol):
     """Abstract contract for structured JSON LLM inference (API or future self-hosted)."""
 
@@ -14,6 +22,17 @@ class LLMProvider(Protocol):
         ...
 
     def complete_json(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float | None = None,
+        max_tokens: int = 512,
+        temperature: float = 0.0,
+    ) -> dict[str, Any]:
+        ...
+
+    async def acomplete_json(
         self,
         system_prompt: str,
         user_prompt: str,
@@ -40,6 +59,9 @@ class EmbeddingProvider(Protocol):
         ...
 
     def embed_query(self, text: str, *, already_cleaned: bool = False) -> list[float]:
+        ...
+
+    async def aembed_query(self, text: str, *, already_cleaned: bool = False) -> list[float]:
         ...
 
 

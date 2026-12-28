@@ -19,7 +19,11 @@ from clinex_ai.search.sparse_encoders import (
     encode_persian_bm25_sparse,
     encode_phonetic_ngram_sparse,
 )
-from clinex_ai.search.vector_store import QdrantVectorStore, VectorHit
+from clinex_ai.search.vector_store import (
+    AsyncQdrantVectorStore,
+    QdrantVectorStore,
+    VectorHit,
+)
 
 __all__ = [
     "EmbedderProtocol",
@@ -27,6 +31,7 @@ __all__ = [
     "build_doctor_passage",
     "VectorHit",
     "QdrantVectorStore",
+    "AsyncQdrantVectorStore",
     "HybridWeights",
     "URGENT_ONLINE_QUALITY_FLOOR",
     "compute_bayesian_rating_score",

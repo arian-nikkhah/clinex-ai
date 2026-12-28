@@ -35,6 +35,7 @@ from clinex_ai.schemas.search import (
     ScoreBreakdown,
 )
 from clinex_ai.schemas.session import (
+    ConfirmedMedicationItem,
     IntakeSummaryDraft,
     IntakeSummaryRecord,
     TriageSessionCreate,
@@ -61,6 +62,7 @@ __all__ = [
     "SafetyDisclaimer",
     "TriageSessionCreate",
     "TriageSessionPublic",
+    "ConfirmedMedicationItem",
     "IntakeSummaryDraft",
     "IntakeSummaryRecord",
     "ReviewStatus",

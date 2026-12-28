@@ -4,17 +4,23 @@ Clinex AI is a standalone **Backend Microservice / API Plugin** designed to inte
 
 > **Clinical Safety Boundary:** Clinex AI never provides definitive medical diagnoses, prescriptions, or treatment interventions. Its outputs are strictly limited to specialty/doctor routing, emergency red-flag alerts, and structured pre-visit intake summaries.
 
-## Project Structure (Phases 1, 2 & 2.5 Complete)
+## Project Structure (Phases 1, 2, 2.5 & Phase A Infrastructure Complete)
 
 ```text
 clinex-ai/
-├── .env.example              # Environment configuration template (incl. GapGPT 4-role split)
+├── .env.example              # Environment template (GapGPT 4-role split, Redis, timeouts)
+├── .dockerignore             # Clean Docker build exclusions
+├── Dockerfile                # Container image for FastAPI microservice
+├── docker-compose.yml        # PostgreSQL 16, Qdrant Server (6333), Redis 7 + optional API profile
+├── alembic.ini               # Alembic migration configuration
+├── alembic/                  # Versioned PostgreSQL migrations (`0001_phase_a_initial`)
 ├── .gitignore                # Git ignore rules (.env, data/raw_sources/, docs/PERSONAL_GUIDE_FA.md)
-├── pyproject.toml            # Packaging, dependencies, Ruff, Mypy & Pytest config
-├── requirements.txt          # Runtime pip dependencies (incl. openai, rapidfuzz, qdrant-client)
+├── pyproject.toml            # Packaging, async deps, Ruff, Mypy & Pytest config
+├── requirements.txt          # Runtime pip dependencies (incl. asyncpg, aiosqlite, redis, alembic)
 ├── requirements-dev.txt      # Development, testing & static analysis dependencies
 ├── docs/
-│   └── PHASE_2_5_CONTRACT.md # Official English Phase 2.5 specification & Hold-out benchmark metrics
+│   ├── PHASE_2_5_CONTRACT.md # Official English Phase 2.5 specification & Hold-out metrics
+│   └── PHASE_A_CONTRACT.md   # Official English Phase A Docker, cache, P0-01/02/03 & smoke-test contract
 ├── eval/
 │   ├── build_and_run_benchmark.py   # 70/30 PerMedCQA + synthetic Silver-Standard benchmark runner
 │   ├── validation_set.json          # Validation split (28 cases)
@@ -27,19 +33,20 @@ clinex-ai/
 │   ├── raw_sources/          # 4-layer offline clinical vault, ~4.12 GB (ignored by Git)
 │   └── processed/            # Cleaned ETL outputs, SQLite DB, enriched JSON & Qdrant v2 (ignored)
 ├── src/clinex_ai/
-│   ├── main.py               # FastAPI application entrypoint + graceful lifespan cleanup
-│   ├── core/                 # Settings (Pydantic v2) & structured logging
-│   ├── api/v1/               # Central router, DI providers, health, specialties & doctors endpoints
-│   ├── providers/            # Replaceable Adapter Pattern (LLM, Embedding, Reranker + GapGPT)
-│   ├── schemas/              # Pydantic v2 schemas (common, specialty, doctor, search, clinical, safety)
-│   ├── db/                   # SQLAlchemy ORM models (incl. is_online & graph tables) & migrations
+│   ├── main.py               # FastAPI 100% async entrypoint + startup warmup & graceful shutdown
+│   ├── core/                 # Settings (Pydantic v2, async/sync DB URLs, Redis/retry settings)
+│   ├── cache/                # Exact versioned Redis hash cache (Fail-Open, no live SQL flag caching)
+│   ├── api/v1/               # Central router, async DI providers, health, specialties & doctors routes
+│   ├── providers/            # Replaceable Adapter Pattern (async LLM, resilient Embedding, Reranker)
+│   ├── schemas/              # Pydantic v2 schemas (incl. ConfirmedMedicationItem, degraded metadata)
+│   ├── db/                   # Async/sync SQLAlchemy ORM models (4-level checks, PII-free telemetry)
 │   ├── knowledge/            # Curated clinical bridge cards & SQL graph seeding
-│   ├── nlp/                  # Zero-Assumption medication engine (5,975 native drugs) & spell shield
-│   ├── triage/               # Two-part 4-level emergency triage (LLM signal extractor + Python rules)
-│   ├── services/             # Repository protocol & SQLAlchemyDoctorRepository
-│   ├── etl/                  # SnappDoctor ETL + offline clinical enrichment (`run_phase2_5_sync`)
-│   └── search/               # 4-leg hybrid Qdrant v2 (Aliases), Confidence Gate, ranking & fixtures
-└── tests/                    # 44 unit & integration tests (incl. test_phase2_5_clinical.py)
+│   ├── nlp/                  # Clause-boundary Persian negation (P0-01), drug engine & spell shield
+│   ├── triage/               # Two-part 4-level emergency triage (anti-resurrection + Python rules)
+│   ├── services/             # Async/sync repository protocols & SQLAlchemy repositories
+│   ├── etl/                  # SnappDoctor ETL, enrichment & zero-cost Phase A migration script
+│   └── search/               # Async 4-leg hybrid Qdrant v2 (Aliases), Fail-Open sparse fallback & ranking
+└── tests/                    # 109 tests (incl. 54 NEON-approved P0-01 cases, P0-02, P0-03 & cache tests)
 ```
 
 ## Quick Start (Local Development)
@@ -53,21 +60,19 @@ python -m venv .venv
 # 2. Install dependencies in editable mode
 pip install -e ".[dev]"
 
-# 3. Configure local environment variables
-cp .env.example .env
+# 3. Start commercial infrastructure (PostgreSQL 16, Qdrant Server, Redis 7)
+docker compose up -d
+alembic upgrade head
 
-# 4. Run Phase 1 idempotent ETL once raw JSON dumps are in data/raw/
-python -m clinex_ai.etl --raw-dir data/raw --processed-dir data/processed
+# 4. Run zero-cost migration from local SQLite/QdrantLocal (if present)
+python -m clinex_ai.etl.migrate_to_phase_a
 
-# 5. Run Phase 2 incremental SQL-to-Qdrant vector indexing
-python -m clinex_ai.search
-
-# 6. Run tests and static checks
+# 5. Run tests and static checks
 pytest -v
-ruff check src tests
+ruff check src tests eval
 mypy src tests
 
-# 7. Start the FastAPI server
+# 6. Start the FastAPI server
 uvicorn clinex_ai.main:app --reload
 ```
 
@@ -75,6 +80,6 @@ uvicorn clinex_ai.main:app --reload
 
 1. **Phase 1:** Data Engineering & Core API *(Complete — 291 real unique SnappDoctor profiles loaded idempotently across 3 specialties, Persian ZWNJ restored, FastAPI operational endpoints verified)*
 2. **Phase 2:** Semantic Search Engine & Hybrid Ranking *(Complete — Qdrant 1-to-1 indexed with 291 doctors, Bayesian Hybrid Ranking Score, `POST /api/v1/doctors/search`)*
-3. **Phase 2.5:** Clinical Intelligence, Zero-Assumption Medication Safety & 4-Level Emergency Triage *(Complete — GapGPT 4-role Adapter Pattern, 291/291 LLM-enriched profiles with 0% admin-noise leakage, 3072-dim `gemini-embedding-2` 4-leg Qdrant v2 behind mandatory Aliases, 5,975-entry native medication lexicon with 0% auto-mutation / 100% patient confirmation, Two-Part 4-Level Triage with live SQL `is_online` priority flip, 5-Condition Confidence Gate with `750ms` Fail-Open, 44/44 tests passing, Hold-out Test `85.19%` Top-1 specialty / `92.59%` 4-level emergency accuracy — see [docs/PHASE_2_5_CONTRACT.md](docs/PHASE_2_5_CONTRACT.md))*
-4. **Phase 3:** Multi-Turn Conversational Agent (`LangGraph`), Red-Flag Guardrails & Intake Summarizer *(Pending User Sign-off)*
-5. **Phase 4:** Containerization (`Docker Compose`), Automated Testing (`Pytest`) & Production Hardening
+3. **Phase 2.5:** Clinical Intelligence, Zero-Assumption Medication Safety & 4-Level Emergency Triage *(Complete — GapGPT 4-role Adapter Pattern, 291/291 enriched profiles, 3072-dim `gemini-embedding-2` 4-leg Qdrant v2 behind Aliases, 5,975-entry native medication lexicon, Two-Part 4-Level Triage — see [docs/PHASE_2_5_CONTRACT.md](docs/PHASE_2_5_CONTRACT.md))*
+4. **Phase A (P0-01 / P0-02 / P0-03 Hardening):** Commercial Docker Stack & Clinical Resilience *(Complete on `feat/p0-phase-a` — PostgreSQL 16 + Qdrant Server + Redis 7, Alembic `0001_phase_a_initial`, zero-cost `$0.0` backfill, 100% async FastAPI with exact versioned hash cache (`7.7x` speedup), PII-free `telemetry_events`, Embedding outage sparse Fail-Open (`0%` HTTP 500), and clause-boundary Persian negation verified by Gemini `Neon · High` (`ALL PASS / GO`, `54/54` cases), `109/109` pytest passing — see [docs/PHASE_A_CONTRACT.md](docs/PHASE_A_CONTRACT.md))*
+5. **Phase B / C & Phase 3:** Retrieval Tuning (`clinex_bridges_active`, Reranker, MMR, 20+ dynamic specialties), Expanded Benchmark & Multi-Turn Conversational Agent (`LangGraph`) *(Pending User Sign-off)*

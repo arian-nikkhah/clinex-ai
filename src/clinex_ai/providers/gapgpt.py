@@ -2,15 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import re
+import time
 from collections.abc import Sequence
 from typing import Any
 
-from openai import OpenAI
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    AsyncOpenAI,
+    InternalServerError,
+    OpenAI,
+)
 
+from clinex_ai.providers.base import EmbeddingProviderError
 from clinex_ai.schemas.common import clean_text
+
+_TRANSIENT_OPENAI_ERRORS = (APITimeoutError, APIConnectionError, InternalServerError)
 
 _JSON_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
 
@@ -53,6 +64,7 @@ class GapGPTLLMProvider:
         self._model_name = model_name
         self._default_timeout = default_timeout_seconds
         self._client = OpenAI(base_url=base_url, api_key=api_key, max_retries=0)
+        self._async_client = AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=0)
 
     @property
     def model_name(self) -> str:
@@ -82,6 +94,33 @@ class GapGPTLLMProvider:
         content = resp.choices[0].message.content or "{}"
         return _extract_json_object(content)
 
+    async def acomplete_json(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float | None = None,
+        max_tokens: int = 512,
+        temperature: float = 0.0,
+    ) -> dict[str, Any]:
+        timeout = timeout_seconds if timeout_seconds is not None else self._default_timeout
+        resp = await self._async_client.chat.completions.create(
+            model=self._model_name,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            max_tokens=max_tokens,
+            temperature=temperature,
+            timeout=timeout,
+        )
+        content = resp.choices[0].message.content or "{}"
+        return _extract_json_object(content)
+
+    async def aclose(self) -> None:
+        await self._async_client.close()
+
 
 class GapGPTEmbeddingProvider:
     """Online embedding adapter using GapGPT `/v1/embeddings` (e.g., `gemini-embedding-2`)."""
@@ -100,15 +139,18 @@ class GapGPTEmbeddingProvider:
         model_name: str = "gemini-embedding-2",
         base_url: str = "https://api.gapgpt.ir/v1",
         batch_size: int = 16,
-        timeout_seconds: float = 30.0,
+        timeout_seconds: float = 8.0,
+        max_retries: int = 1,
     ) -> None:
         if not api_key.strip():
             raise ValueError("GapGPT API key must be configured via local `.env`.")
         self._model_name = model_name
         self._batch_size = max(1, batch_size)
         self._timeout = timeout_seconds
+        self._max_retries = max(0, max_retries)
         self._dimension: int | None = self._KNOWN_DIMENSIONS.get(model_name)
-        self._client = OpenAI(base_url=base_url, api_key=api_key, max_retries=1)
+        self._client = OpenAI(base_url=base_url, api_key=api_key, max_retries=0)
+        self._async_client = AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=0)
 
     @property
     def model_name(self) -> str:
@@ -145,15 +187,65 @@ class GapGPTEmbeddingProvider:
     def embed_query(self, text: str, *, already_cleaned: bool = False) -> list[float]:
         cleaned = text if already_cleaned else clean_text(text)
         prepared = cleaned.strip() or " "
-        resp = self._client.embeddings.create(
-            model=self._model_name,
-            input=[prepared],
-            timeout=self._timeout,
-        )
-        normed = _l2_normalize(resp.data[0].embedding)
-        if self._dimension is None:
-            self._dimension = len(normed)
-        return normed
+        last_exc: Exception | None = None
+        for attempt in range(self._max_retries + 1):
+            try:
+                resp = self._client.embeddings.create(
+                    model=self._model_name,
+                    input=[prepared],
+                    timeout=self._timeout,
+                )
+                normed = _l2_normalize(resp.data[0].embedding)
+                if self._dimension is None:
+                    self._dimension = len(normed)
+                return normed
+            except _TRANSIENT_OPENAI_ERRORS as exc:
+                last_exc = exc
+                if attempt < self._max_retries:
+                    time.sleep(0.25 * (attempt + 1))
+            except Exception as exc:  # noqa: BLE001
+                raise EmbeddingProviderError(
+                    f"Embedding provider failed: {type(exc).__name__}",
+                    reason="embedding_upstream_error",
+                ) from exc
+        raise EmbeddingProviderError(
+            f"Embedding provider failed after {self._max_retries + 1} attempts: "
+            f"{type(last_exc).__name__ if last_exc else 'unknown'}",
+            reason="embedding_timeout_or_5xx",
+        ) from last_exc
+
+    async def aembed_query(self, text: str, *, already_cleaned: bool = False) -> list[float]:
+        cleaned = text if already_cleaned else clean_text(text)
+        prepared = cleaned.strip() or " "
+        last_exc: Exception | None = None
+        for attempt in range(self._max_retries + 1):
+            try:
+                resp = await self._async_client.embeddings.create(
+                    model=self._model_name,
+                    input=[prepared],
+                    timeout=self._timeout,
+                )
+                normed = _l2_normalize(resp.data[0].embedding)
+                if self._dimension is None:
+                    self._dimension = len(normed)
+                return normed
+            except _TRANSIENT_OPENAI_ERRORS as exc:
+                last_exc = exc
+                if attempt < self._max_retries:
+                    await asyncio.sleep(0.25 * (attempt + 1))
+            except Exception as exc:  # noqa: BLE001
+                raise EmbeddingProviderError(
+                    f"Async embedding provider failed: {type(exc).__name__}",
+                    reason="embedding_upstream_error",
+                ) from exc
+        raise EmbeddingProviderError(
+            f"Async embedding provider failed after {self._max_retries + 1} attempts: "
+            f"{type(last_exc).__name__ if last_exc else 'unknown'}",
+            reason="embedding_timeout_or_5xx",
+        ) from last_exc
+
+    async def aclose(self) -> None:
+        await self._async_client.close()
 
 
 class GapGPTRerankerProvider:

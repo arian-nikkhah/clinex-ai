@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from collections.abc import Generator
+from collections.abc import AsyncGenerator
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from clinex_ai.core.config import Settings
 from clinex_ai.db import (
     Doctor,
     Specialty,
+    create_async_db_engine,
     create_db_engine,
-    get_db,
-    get_db_for_factory,
+    get_async_db,
+    get_async_db_for_factory,
+    get_async_session_factory,
     get_session_factory,
     init_db,
 )
@@ -25,9 +27,13 @@ from clinex_ai.main import create_app
 
 class TestPhase1ApiEndpoints(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_db_engine("sqlite:///:memory:", echo=False)
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_url = f"sqlite:///{(Path(self.tmpdir.name) / 'api_v1.db').as_posix()}"
+        self.engine = create_db_engine(self.db_url, echo=False)
         init_db(self.engine)
         self.SessionLocal = get_session_factory(self.engine)
+        self.async_engine = create_async_db_engine(self.db_url, echo=False)
+        self.AsyncSessionLocal = get_async_session_factory(self.async_engine)
 
         with self.SessionLocal() as db:
             neuro = Specialty(slug="neurology", name_fa="مغز و اعصاب", name_en="Neurology")
@@ -76,17 +82,24 @@ class TestPhase1ApiEndpoints(unittest.TestCase):
             )
             db.commit()
 
-        self.app = create_app(Settings(app_env="test"))
+        self.app = create_app(
+            Settings(app_env="test", db_backend="sqlite", database_url=self.db_url)
+        )
 
-        def _override_db() -> Generator[Session, None, None]:
-            yield from get_db_for_factory(self.SessionLocal)
+        async def _override_async_db() -> AsyncGenerator[AsyncSession, None]:
+            async for session in get_async_db_for_factory(self.AsyncSessionLocal):
+                yield session
 
-        self.app.dependency_overrides[get_db] = _override_db
+        self.app.dependency_overrides[get_async_db] = _override_async_db
         self.client = TestClient(self.app)
 
     def tearDown(self) -> None:
         self.client.close()
         self.engine.dispose()
+        import asyncio
+
+        asyncio.run(self.async_engine.dispose())
+        self.tmpdir.cleanup()
 
     def test_openapi_registers_all_phase1_routes(self) -> None:
         paths = set(self.app.openapi()["paths"].keys())

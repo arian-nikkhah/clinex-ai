@@ -6,9 +6,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from clinex_ai.api.v1.deps import get_doctor_repository
+from clinex_ai.api.v1.deps import get_async_doctor_repository
 from clinex_ai.schemas.specialty import SpecialtyPublic
-from clinex_ai.services.doctor_service import DoctorRepositoryProtocol
+from clinex_ai.services.doctor_service import AsyncDoctorRepositoryProtocol
 
 router = APIRouter(prefix="/specialties", tags=["specialties"])
 
@@ -18,8 +18,8 @@ router = APIRouter(prefix="/specialties", tags=["specialties"])
     response_model=list[SpecialtyPublic],
     summary="List all available medical specialties dynamically from the database",
 )
-def list_specialties(
-    repo: Annotated[DoctorRepositoryProtocol, Depends(get_doctor_repository)],
+async def list_specialties(
+    repo: Annotated[AsyncDoctorRepositoryProtocol, Depends(get_async_doctor_repository)],
 ) -> list[SpecialtyPublic]:
     """Return all specialties registered in the operational database."""
-    return repo.list_specialties()
+    return await repo.list_specialties()

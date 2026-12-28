@@ -44,4 +44,33 @@ def migrate_phase_2_5_schema(engine: Engine) -> list[str]:
                     conn.execute(text(f"ALTER TABLE doctors ADD COLUMN {col_name} {col_ddl}"))
                 applied.append(f"doctors.{col_name}")
 
+    # Phase A additions for existing SQLite/dev databases
+    if inspector.has_table("triage_sessions"):
+        sess_cols = {c["name"] for c in inspector.get_columns("triage_sessions")}
+        sess_additions = [
+            ("emergency_level", "INTEGER NOT NULL DEFAULT 0"),
+            ("clinical_signals_json", json_sql_type),
+            ("medications_state_json", f"{json_sql_type} NOT NULL DEFAULT '[]'"),
+        ]
+        for col_name, col_ddl in sess_additions:
+            if col_name not in sess_cols:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text(f"ALTER TABLE triage_sessions ADD COLUMN {col_name} {col_ddl}")
+                    )
+                applied.append(f"triage_sessions.{col_name}")
+
+    if inspector.has_table("intake_summaries"):
+        sum_cols = {c["name"] for c in inspector.get_columns("intake_summaries")}
+        if "confirmed_medications_json" not in sum_cols:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "ALTER TABLE intake_summaries "
+                        f"ADD COLUMN confirmed_medications_json {json_sql_type} "
+                        "NOT NULL DEFAULT '[]'"
+                    )
+                )
+            applied.append("intake_summaries.confirmed_medications_json")
+
     return applied

@@ -86,6 +86,18 @@ class _FailingTimeoutLLM:
         _ = (system_prompt, user_prompt, timeout_seconds, max_tokens, temperature)
         raise TimeoutError("Simulated >750ms gateway timeout")
 
+    async def acomplete_json(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        timeout_seconds: float | None = None,
+        max_tokens: int = 512,
+        temperature: float = 0.0,
+    ) -> dict[str, Any]:
+        _ = (system_prompt, user_prompt, timeout_seconds, max_tokens, temperature)
+        raise TimeoutError("Simulated >750ms gateway timeout")
+
 
 class TestPhase25ClinicalIntelligence(unittest.TestCase):
     def setUp(self) -> None:
