@@ -4,6 +4,8 @@ Clinex AI is a standalone **Backend Microservice / API Plugin** designed to inte
 
 > **Clinical Safety Boundary:** Clinex AI never provides definitive medical diagnoses, prescriptions, or treatment interventions. Its outputs are strictly limited to specialty/doctor routing, emergency red-flag alerts, and structured pre-visit intake summaries.
 
+For full engineering documentation, architecture baseline, ADRs, and baseline lock governance, see [docs/INDEX.md](docs/INDEX.md).
+
 ## Project Structure (Phases 1, 2, 2.5 & Phase A Infrastructure Complete)
 
 ```text
@@ -19,8 +21,12 @@ clinex-ai/
 ├── requirements.txt          # Runtime pip dependencies (incl. asyncpg, aiosqlite, redis, alembic)
 ├── requirements-dev.txt      # Development, testing & static analysis dependencies
 ├── docs/
-│   ├── PHASE_2_5_CONTRACT.md # Official English Phase 2.5 specification & Hold-out metrics
-│   └── PHASE_A_CONTRACT.md   # Official English Phase A Docker, cache, P0-01/02/03 & smoke-test contract
+│   ├── INDEX.md                  # Root engineering documentation hub & governance index
+│   ├── ARCHITECTURE_BASELINE.md  # Implemented /api/v1 surface, schema, Qdrant/Redis & clinical red lines
+│   ├── ADR_LOG.md                # Accepted architectural decision records (ADR-001..ADR-007)
+│   ├── LOCK_MANIFEST.json        # LF-normalized SHA-256 HARD_LOCK & CONTRACT_LOCK baseline manifest
+│   ├── PHASE_2_5_CONTRACT.md     # Official English Phase 2.5 specification & Hold-out metrics
+│   └── PHASE_A_CONTRACT.md       # Official English Phase A Docker, cache, P0-01/02/03 & smoke-test contract
 ├── eval/
 │   ├── build_and_run_benchmark.py   # 70/30 PerMedCQA + synthetic Silver-Standard benchmark runner
 │   ├── validation_set.json          # Validation split (28 cases)

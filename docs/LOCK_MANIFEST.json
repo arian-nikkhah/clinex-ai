@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0",
+  "hash_mode": "sha256_lf_normalized",
+  "baseline_commit": "26c6095",
+  "entries": [
+    {
+      "path": "eval/holdout_test_set.json",
+      "lock_level": "HARD_LOCK",
+      "sha256": "14e80dc0fbfbe8ce24279a3d4d042a5fe03fd9f3ba5c4382b43b00611dfb8798",
+      "reason": "Frozen locked holdout clinical evaluation dataset (27 cases)."
+    },
+    {
+      "path": "eval/holdout_benchmark_report.json",
+      "lock_level": "HARD_LOCK",
+      "sha256": "54b13aedf5b7381a6f5769cfe18843d10cdc5947f7175a9f21ff3a99b0eefd2b",
+      "reason": "Verified baseline holdout benchmark report for commit 26c6095."
+    },
+    {
+      "path": "tests/fixtures/persian_negation_triage_cases.json",
+      "lock_level": "HARD_LOCK",
+      "sha256": "1ce31b7b44f426d89ca19de6bf970bfdb36c2317979e73fae53d060c596615f8",
+      "reason": "Frozen 54-case Persian negation and triage regression fixture."
+    },
+    {
+      "path": "src/clinex_ai/nlp/negation.py",
+      "lock_level": "HARD_LOCK",
+      "sha256": "fc00a13184755f9135315e515aaf2b21a6227390db0adb863a91d468ba8e5610",
+      "reason": "Frozen regex baseline for Persian clinical negation detection."
+    },
+    {
+      "path": "src/clinex_ai/triage/signal_extractor.py",
+      "lock_level": "HARD_LOCK",
+      "sha256": "cac9f677ff46e86b2783db120a42bc839f168656bee77cec6cc024a42cda66a7",
+      "reason": "Frozen baseline deterministic clinical signal extractor."
+    },
+    {
+      "path": "alembic/versions/0001_phase_a_initial_schema.py",
+      "lock_level": "HARD_LOCK",
+      "sha256": "773cd045693cfa0224674976e2ea69765aa1e5f4fb042dd9a8c9e1ef21d5e769",
+      "reason": "Immutable Phase A initial Alembic migration (0001_phase_a_initial)."
+    },
+    {
+      "path": "alembic/versions/0002_phase_a_updated_at_triggers.py",
+      "lock_level": "HARD_LOCK",
+      "sha256": "7988f3ec8c20ace52492399a94d419195b670b7a8159bbac5332e09c2c9b40a2",
+      "reason": "Immutable Phase A PostgreSQL updated_at triggers migration (0002_phase_a_triggers)."
+    },
+    {
+      "path": "docs/PHASE_2_5_CONTRACT.md",
+      "lock_level": "CONTRACT_LOCK",
+      "sha256": "6775e06c0df7f4d1bf36c4e46f82a3bb0e2553355fbee92537892c2257effdd0",
+      "reason": "Phase 2.5 clinical intelligence and fault-tolerant retrieval contract."
+    },
+    {
+      "path": "docs/PHASE_A_CONTRACT.md",
+      "lock_level": "CONTRACT_LOCK",
+      "sha256": "6472a5c2d8179aa99398de1afacdd78be0f0641a1ca92ec7408456bd80849529",
+      "reason": "Phase A infrastructure, async, security, and observability contract."
+    },
+    {
+      "path": "docs/ARCHITECTURE_BASELINE.md",
+      "lock_level": "CONTRACT_LOCK",
+      "sha256": "dfb45e1a015552558b72084a9f3d81470a65126468ef250ec5749c6df79f0f96",
+      "reason": "Verified living architecture baseline for commit 26c6095."
+    },
+    {
+      "path": "docs/ADR_LOG.md",
+      "lock_level": "CONTRACT_LOCK",
+      "sha256": "dd4923124bb7fd2414429d9b3c52a691f7901893a15b8f65e21550eaf9f232ca",
+      "reason": "Architectural Decision Records log (ADR-001 through ADR-007)."
+    }
+  ]
+}

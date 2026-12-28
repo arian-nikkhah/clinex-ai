@@ -1,6 +1,6 @@
 # Clinex AI — Phase 1 & 2 Architectural Upgrade Plan (Phase 2.5: Clinical Intelligence & Fault-Tolerant Retrieval)
 
-> **Status:** Phase 0.5 (Resource Procurement & Plan Revision) — **Implementation Frozen** until manual clinical resources are delivered and explicitly approved.  
+> Status: Historical Baseline (Phase 0.5) — Superseded by implemented Phase 2.5 & Phase A (see docs/INDEX.md & docs/ARCHITECTURE_BASELINE.md)  
 > **Baseline Commit:** `471e1b6` (`main`, 291 SnappDoctor profiles across Neurology, Psychiatry, Psychology; 38 passing tests; `ruff` & `mypy` clean).  
 > **Strategic Horizon:** The current 291-doctor / 3-specialty dataset is strictly an initial evaluation sandbox. All data schemas, interfaces, Qdrant indexing patterns, and registries are designed from Day 1 to scale seamlessly to **20+ specialties and thousands of physicians**.
 
