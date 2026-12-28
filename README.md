@@ -46,7 +46,7 @@ clinex-ai/
 │   ├── services/             # Async/sync repository protocols & SQLAlchemy repositories
 │   ├── etl/                  # SnappDoctor ETL, enrichment & zero-cost Phase A migration script
 │   └── search/               # Async 4-leg hybrid Qdrant v2 (Aliases), Fail-Open sparse fallback & ranking
-└── tests/                    # 109 tests (incl. 54 NEON-approved P0-01 cases, P0-02, P0-03 & cache tests)
+└── tests/                    # 125 tests (incl. 54 NEON-approved P0-01 cases, hardening & 79% coverage)
 ```
 
 ## Quick Start (Local Development)
@@ -81,5 +81,5 @@ uvicorn clinex_ai.main:app --reload
 1. **Phase 1:** Data Engineering & Core API *(Complete — 291 real unique SnappDoctor profiles loaded idempotently across 3 specialties, Persian ZWNJ restored, FastAPI operational endpoints verified)*
 2. **Phase 2:** Semantic Search Engine & Hybrid Ranking *(Complete — Qdrant 1-to-1 indexed with 291 doctors, Bayesian Hybrid Ranking Score, `POST /api/v1/doctors/search`)*
 3. **Phase 2.5:** Clinical Intelligence, Zero-Assumption Medication Safety & 4-Level Emergency Triage *(Complete — GapGPT 4-role Adapter Pattern, 291/291 enriched profiles, 3072-dim `gemini-embedding-2` 4-leg Qdrant v2 behind Aliases, 5,975-entry native medication lexicon, Two-Part 4-Level Triage — see [docs/PHASE_2_5_CONTRACT.md](docs/PHASE_2_5_CONTRACT.md))*
-4. **Phase A (P0-01 / P0-02 / P0-03 Hardening):** Commercial Docker Stack & Clinical Resilience *(Complete on `feat/p0-phase-a` — PostgreSQL 16 + Qdrant Server + Redis 7, Alembic `0001_phase_a_initial`, zero-cost `$0.0` backfill, 100% async FastAPI with exact versioned hash cache (`7.7x` speedup), PII-free `telemetry_events`, Embedding outage sparse Fail-Open (`0%` HTTP 500), and clause-boundary Persian negation verified by Gemini `Neon · High` (`ALL PASS / GO`, `54/54` cases), `109/109` pytest passing — see [docs/PHASE_A_CONTRACT.md](docs/PHASE_A_CONTRACT.md))*
-5. **Phase B / C & Phase 3:** Retrieval Tuning (`clinex_bridges_active`, Reranker, MMR, 20+ dynamic specialties), Expanded Benchmark & Multi-Turn Conversational Agent (`LangGraph`) *(Pending User Sign-off)*
+4. **Phase A (P0-01 / P0-02 / P0-03 & Pre-Merge Hardening):** Commercial Docker Stack & Clinical Resilience *(Hardened on `feat/p0-phase-a` — PostgreSQL 16 + Qdrant Server `v1.20.4` + Redis 7, non-root `clinex` API container with `CLINEX_DATA_DIR`, `127.0.0.1` port binding, `/api/v1/health/ready`, Alembic `0001_phase_a_initial` + `0002_phase_a_triggers`, zero-cost `$0.0` backfill, 100% async FastAPI with exact versioned hash cache + 30s circuit breaker, TTL alias refresh, PII-free background telemetry, Embedding outage sparse Fail-Open (`0%` HTTP 500), multi-drug local dose scoping, and `P0-A01..A03` V2 Hybrid Safety Guardrails ADR — see [docs/PHASE_A_CONTRACT.md](docs/PHASE_A_CONTRACT.md))*
+5. **Next Independent Task & Phase B / C / 3:** Hybrid Safety Guardrails (`P0-A01..A03` V2: Layer-1 risk-root trigger + Layer-2 `LLMClinicalSignals` + Layer-3 Fail-Safe), Retrieval Tuning (`clinex_bridges_active`, Reranker, MMR, 20+ dynamic specialties), Expanded Benchmark & Multi-Turn Conversational Agent (`LangGraph`) *(Pending User Sign-off)*

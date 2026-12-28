@@ -98,9 +98,10 @@ def _sample_real_permedcqa_cases(target_count: int = 42) -> list[dict[str, Any]]
         rng.shuffle(bucket)
         taken = 0
         for item in bucket:
-            if item["query"] in seen_q:
+            query_str = str(item["query"])
+            if query_str in seen_q:
                 continue
-            seen_q.add(item["query"])
+            seen_q.add(query_str)
             selected.append(item)
             taken += 1
             if taken >= quota:

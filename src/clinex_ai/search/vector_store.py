@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +13,9 @@ from typing import Any
 from qdrant_client import AsyncQdrantClient, QdrantClient, models
 from qdrant_client.http.exceptions import UnexpectedResponse
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+from clinex_ai.core.config import resolve_project_root
+
+_PROJECT_ROOT = resolve_project_root()
 
 
 def _is_missing_collection_error(exc: Exception) -> bool:
@@ -550,10 +553,16 @@ class AsyncQdrantVectorStore:
         api_key: str | None = None,
         path: str | None = None,
         sync_store: QdrantVectorStore | None = None,
+        alias_ttl_seconds: float = 30.0,
+        hybrid_cache_ttl_seconds: float = 30.0,
     ) -> None:
         self._collection_name = collection_name
         self._sync_fallback: QdrantVectorStore | None = sync_store
         self._async_client: AsyncQdrantClient | None = None
+        self._alias_ttl_seconds = max(0.0, alias_ttl_seconds)
+        self._hybrid_cache_ttl_seconds = max(0.0, hybrid_cache_ttl_seconds)
+        self._alias_cache: dict[str, tuple[float, str]] = {}
+        self._hybrid_cache: dict[str, tuple[float, bool]] = {}
         if sync_store is not None:
             return
         if path is not None:
@@ -569,17 +578,33 @@ class AsyncQdrantVectorStore:
     def collection_name(self) -> str:
         return self._collection_name
 
-    async def is_hybrid_collection(self, collection_name: str | None = None) -> bool:
+    async def is_hybrid_collection(
+        self,
+        collection_name: str | None = None,
+        *,
+        force_refresh: bool = False,
+    ) -> bool:
         target = collection_name or self._collection_name
+        now = time.monotonic()
+        if not force_refresh and self._hybrid_cache_ttl_seconds > 0:
+            cached = self._hybrid_cache.get(target)
+            if cached is not None and now < cached[0]:
+                return cached[1]
         if self._sync_fallback is not None:
-            return await asyncio.to_thread(self._sync_fallback.is_hybrid_collection, target)
+            result = await asyncio.to_thread(self._sync_fallback.is_hybrid_collection, target)
+            if self._hybrid_cache_ttl_seconds > 0:
+                self._hybrid_cache[target] = (now + self._hybrid_cache_ttl_seconds, result)
+            return result
         assert self._async_client is not None
         try:
             if not await self._async_client.collection_exists(target):
                 return False
             info = await self._async_client.get_collection(target)
             vecs = info.config.params.vectors
-            return isinstance(vecs, dict) and "bio_dense" in vecs and "bridge_dense" in vecs
+            result = isinstance(vecs, dict) and "bio_dense" in vecs and "bridge_dense" in vecs
+            if self._hybrid_cache_ttl_seconds > 0:
+                self._hybrid_cache[target] = (now + self._hybrid_cache_ttl_seconds, result)
+            return result
         except Exception:  # noqa: BLE001
             return False
 
@@ -819,19 +844,41 @@ class AsyncQdrantVectorStore:
         hits.sort(key=lambda h: -h.score)
         return hits
 
-    async def resolve_alias_target(self, alias_name: str | None = None) -> str:
-        """Resolve a Qdrant alias to its active physical collection name (blue-green aware)."""
+    async def resolve_alias_target(
+        self,
+        alias_name: str | None = None,
+        *,
+        force_refresh: bool = False,
+    ) -> str:
+        """Resolve a Qdrant alias with bounded TTL so blue-green swaps propagate live (P1-A06)."""
         target = alias_name or self._collection_name
+        now = time.monotonic()
+        if not force_refresh and self._alias_ttl_seconds > 0:
+            cached = self._alias_cache.get(target)
+            if cached is not None and now < cached[0]:
+                return cached[1]
         if self._sync_fallback is not None:
-            return await asyncio.to_thread(self._sync_fallback.resolve_collection_name, target)
+            resolved = await asyncio.to_thread(
+                self._sync_fallback.resolve_collection_name, target
+            )
+            if self._alias_ttl_seconds > 0:
+                self._alias_cache[target] = (now + self._alias_ttl_seconds, resolved)
+            return resolved
         assert self._async_client is not None
         try:
             aliases_resp = await self._async_client.get_aliases()
             for entry in aliases_resp.aliases:
                 if entry.alias_name == target:
+                    if self._alias_ttl_seconds > 0:
+                        self._alias_cache[target] = (
+                            now + self._alias_ttl_seconds,
+                            entry.collection_name,
+                        )
                     return entry.collection_name
         except Exception:  # noqa: BLE001 — fall back to alias string cleanly
             return target
+        if self._alias_ttl_seconds > 0:
+            self._alias_cache[target] = (now + self._alias_ttl_seconds, target)
         return target
 
     async def count(self, *, collection_name: str | None = None) -> int:

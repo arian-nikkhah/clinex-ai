@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Request, status
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from clinex_ai.api.v1.deps import get_async_doctor_repository, get_hybrid_search_service
+from clinex_ai.api.v1.deps import aget_hybrid_search_service, get_async_doctor_repository
 from clinex_ai.db.session import get_async_db
 from clinex_ai.schemas.common import PaginatedResponse
 from clinex_ai.schemas.doctor import DoctorFilterParams, DoctorPublic
@@ -112,12 +112,20 @@ async def list_doctors(
 )
 async def search_doctors_semantic(
     payload: DoctorSemanticSearchRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
     db: Annotated[AsyncSession, Depends(get_async_db)],
-    search_service: Annotated[HybridDoctorSearchService, Depends(get_hybrid_search_service)],
+    search_service: Annotated[HybridDoctorSearchService, Depends(aget_hybrid_search_service)],
 ) -> DoctorSemanticSearchResponse:
     """Match a layperson symptom description semantically and rank with live SQL signals."""
     try:
-        return await search_service.asearch(db, payload)
+        telemetry_factory = getattr(request.app.state, "async_session_factory", None)
+        return await search_service.asearch(
+            db,
+            payload,
+            background_tasks=background_tasks,
+            telemetry_session_factory=telemetry_factory,
+        )
     except SpecialtyNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

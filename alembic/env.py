@@ -20,10 +20,24 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def _detect_backend_from_url(url: str) -> str:
+    lowered = url.lower()
+    if lowered.startswith("postgresql"):
+        return "postgresql"
+    if lowered.startswith("mssql"):
+        return "mssql"
+    return "sqlite"
+
+
 def _resolve_migration_url() -> str:
     env_override = os.environ.get("ALEMBIC_DATABASE_URL")
     if env_override:
-        settings = Settings.model_validate({"database_url": env_override, "db_backend": "postgresql" if "postgres" in env_override else "sqlite"})
+        settings = Settings.model_validate(
+            {
+                "database_url": env_override,
+                "db_backend": _detect_backend_from_url(env_override),
+            }
+        )
         return settings.sync_database_url
     return Settings.from_env().sync_database_url
 

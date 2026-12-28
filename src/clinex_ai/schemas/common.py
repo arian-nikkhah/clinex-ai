@@ -167,6 +167,16 @@ class HealthResponse(BaseSchema):
     environment: str
 
 
+class ReadinessResponse(BaseSchema):
+    """Deep readiness probe covering PostgreSQL/SQLite, Qdrant, and Redis (P2-A11)."""
+
+    status: Literal["ready", "degraded", "not_ready"] = "ready"
+    service: str
+    version: str
+    environment: str
+    checks: dict[str, Literal["ok", "disabled", "error"]] = Field(default_factory=dict)
+
+
 class PaginatedResponse(BaseSchema, Generic[T]):
     """Generic paginated response wrapper for list endpoints."""
 

@@ -81,3 +81,13 @@ class RerankerProvider(Protocol):
         timeout_seconds: float | None = None,
     ) -> list[tuple[int, float]]:
         ...
+
+    async def arerank(
+        self,
+        query: str,
+        candidates: Sequence[tuple[int, str]],
+        *,
+        top_k: int = 10,
+        timeout_seconds: float | None = None,
+    ) -> list[tuple[int, float]]:
+        ...

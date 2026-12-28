@@ -16,12 +16,18 @@ from openai import (
     AsyncOpenAI,
     InternalServerError,
     OpenAI,
+    RateLimitError,
 )
 
 from clinex_ai.providers.base import EmbeddingProviderError
 from clinex_ai.schemas.common import clean_text
 
-_TRANSIENT_OPENAI_ERRORS = (APITimeoutError, APIConnectionError, InternalServerError)
+_TRANSIENT_OPENAI_ERRORS = (
+    APITimeoutError,
+    APIConnectionError,
+    InternalServerError,
+    RateLimitError,
+)
 
 _JSON_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
 
@@ -62,6 +68,7 @@ class GapGPTLLMProvider:
         if not api_key.strip():
             raise ValueError("GapGPT API key must be configured via local `.env`.")
         self._model_name = model_name
+        self._base_url = base_url.rstrip("/")
         self._default_timeout = default_timeout_seconds
         self._client = OpenAI(base_url=base_url, api_key=api_key, max_retries=0)
         self._async_client = AsyncOpenAI(base_url=base_url, api_key=api_key, max_retries=0)
@@ -69,6 +76,10 @@ class GapGPTLLMProvider:
     @property
     def model_name(self) -> str:
         return self._model_name
+
+    @property
+    def base_url(self) -> str:
+        return self._base_url
 
     def complete_json(
         self,
@@ -145,6 +156,7 @@ class GapGPTEmbeddingProvider:
         if not api_key.strip():
             raise ValueError("GapGPT API key must be configured via local `.env`.")
         self._model_name = model_name
+        self._base_url = base_url.rstrip("/")
         self._batch_size = max(1, batch_size)
         self._timeout = timeout_seconds
         self._max_retries = max(0, max_retries)
@@ -155,6 +167,10 @@ class GapGPTEmbeddingProvider:
     @property
     def model_name(self) -> str:
         return self._model_name
+
+    @property
+    def base_url(self) -> str:
+        return self._base_url
 
     @property
     def dimension(self) -> int:
@@ -258,30 +274,12 @@ class GapGPTRerankerProvider:
     def model_name(self) -> str:
         return self._llm.model_name
 
-    def rerank(
-        self,
-        query: str,
+    @staticmethod
+    def _parse_rerank_scores(
+        parsed: dict[str, Any],
         candidates: Sequence[tuple[int, str]],
-        *,
-        top_k: int = 10,
-        timeout_seconds: float | None = None,
+        top_k: int,
     ) -> list[tuple[int, float]]:
-        if not candidates:
-            return []
-        system_prompt = (
-            "You are a non-diagnostic medical specialist matching reranker. "
-            "Score each candidate doctor profile from 0.0 to 1.0 strictly by clinical specialty "
-            "and research/fellowship relevance to the patient's complaint. "
-            'Return JSON: {"scores": [{"id": <int>, "score": <float>}]}'
-        )
-        candidate_lines = [f"ID={cid}: {snippet[:350]}" for cid, snippet in candidates]
-        user_prompt = f"Patient complaint: {query}\n\nCandidates:\n" + "\n".join(candidate_lines)
-        parsed = self._llm.complete_json(
-            system_prompt,
-            user_prompt,
-            timeout_seconds=timeout_seconds,
-            max_tokens=400,
-        )
         raw_scores = parsed.get("scores", [])
         valid_ids = {cid for cid, _ in candidates}
         ranked: list[tuple[int, float]] = []
@@ -295,3 +293,57 @@ class GapGPTRerankerProvider:
                     ranked.append((cid, max(0.0, min(1.0, float(sc)))))
         ranked.sort(key=lambda item: -item[1])
         return ranked[:top_k]
+
+    def _build_rerank_prompts(
+        self,
+        query: str,
+        candidates: Sequence[tuple[int, str]],
+    ) -> tuple[str, str]:
+        system_prompt = (
+            "You are a non-diagnostic medical specialist matching reranker. "
+            "Score each candidate doctor profile from 0.0 to 1.0 strictly by clinical specialty "
+            "and research/fellowship relevance to the patient's complaint. "
+            'Return JSON: {"scores": [{"id": <int>, "score": <float>}]}'
+        )
+        candidate_lines = [f"ID={cid}: {snippet[:350]}" for cid, snippet in candidates]
+        user_prompt = f"Patient complaint: {query}\n\nCandidates:\n" + "\n".join(candidate_lines)
+        return system_prompt, user_prompt
+
+    def rerank(
+        self,
+        query: str,
+        candidates: Sequence[tuple[int, str]],
+        *,
+        top_k: int = 10,
+        timeout_seconds: float | None = None,
+    ) -> list[tuple[int, float]]:
+        if not candidates:
+            return []
+        system_prompt, user_prompt = self._build_rerank_prompts(query, candidates)
+        parsed = self._llm.complete_json(
+            system_prompt,
+            user_prompt,
+            timeout_seconds=timeout_seconds,
+            max_tokens=400,
+        )
+        return self._parse_rerank_scores(parsed, candidates, top_k)
+
+    async def arerank(
+        self,
+        query: str,
+        candidates: Sequence[tuple[int, str]],
+        *,
+        top_k: int = 10,
+        timeout_seconds: float | None = None,
+    ) -> list[tuple[int, float]]:
+        """Async listwise reranker powered by `acomplete_json` (P2-A12)."""
+        if not candidates:
+            return []
+        system_prompt, user_prompt = self._build_rerank_prompts(query, candidates)
+        parsed = await self._llm.acomplete_json(
+            system_prompt,
+            user_prompt,
+            timeout_seconds=timeout_seconds,
+            max_tokens=400,
+        )
+        return self._parse_rerank_scores(parsed, candidates, top_k)

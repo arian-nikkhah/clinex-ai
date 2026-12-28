@@ -9,10 +9,11 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from clinex_ai.core.config import resolve_data_dir
 from clinex_ai.db.models import ClinicalEdge, ClinicalNode
 from clinex_ai.schemas.clinical import ClinicalBridgeCard
 
-_DEFAULT_BRIDGES_PATH = Path(__file__).resolve().parents[3] / "data" / "clinical_bridges.json"
+_DEFAULT_BRIDGES_PATH = resolve_data_dir() / "clinical_bridges.json"
 
 DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
     {

@@ -17,8 +17,9 @@ import threading
 import time
 from typing import Any
 
+from fastapi import BackgroundTasks
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 
 from clinex_ai.cache.redis_cache import (
@@ -41,7 +42,11 @@ from clinex_ai.schemas.search import (
 )
 from clinex_ai.search.confidence_gate import evaluate_confidence_gate
 from clinex_ai.search.embedder import EmbedderProtocol
-from clinex_ai.search.ranking import HybridWeights, compute_hybrid_score
+from clinex_ai.search.ranking import (
+    URGENT_ONLINE_QUALITY_FLOOR,
+    HybridWeights,
+    compute_hybrid_score,
+)
 from clinex_ai.search.sparse_encoders import (
     encode_persian_bm25_sparse,
     encode_phonetic_ngram_sparse,
@@ -58,6 +63,18 @@ logger = logging.getLogger("clinex_ai.search")
 
 _DEFAULT_GLOBAL_MEAN_RATING = 4.7
 _OUT_OF_DOMAIN_MAX_SCORE = 0.48
+_DEGRADED_SPARSE_URGENT_FLOOR = 0.30
+
+
+def _shares_upstream_gateway(embedder: object, online_llm: object | None) -> bool:
+    """Return True when embedder and online LLM hit the exact same HTTP gateway base URL."""
+    if online_llm is None:
+        return False
+    emb_url = getattr(embedder, "base_url", None)
+    llm_url = getattr(online_llm, "base_url", None)
+    if isinstance(emb_url, str) and isinstance(llm_url, str) and emb_url and llm_url:
+        return emb_url.rstrip("/").lower() == llm_url.rstrip("/").lower()
+    return False
 
 
 class SpecialtyNotFoundError(LookupError):
@@ -150,6 +167,7 @@ class HybridDoctorSearchService:
         self._gate_specialty_margin = confidence_gate_specialty_margin
         self._doctors_alias = doctors_alias or vector_store.collection_name
         self._alias_target = alias_target or self._doctors_alias
+        self._alias_target_overridden = alias_target is not None
         self._cache: VersionedCacheProtocol = cache if cache is not None else NoOpHashCache()
         self._emb_ttl = cache_embedding_ttl_seconds
         self._llm_ttl = cache_llm_ttl_seconds
@@ -165,6 +183,7 @@ class HybridDoctorSearchService:
         """Update resolved alias target (e.g., after startup warmup or blue-green swap)."""
         if physical_collection.strip():
             self._alias_target = physical_collection.strip()
+            self._alias_target_overridden = True
 
     def _get_global_mean_rating(self, db: Session) -> float:
         now = time.monotonic()
@@ -364,6 +383,11 @@ class HybridDoctorSearchService:
             if request.available_only and not doc.is_available:
                 continue
 
+            urgent_floor = (
+                _DEGRADED_SPARSE_URGENT_FLOOR
+                if degraded_mode
+                else URGENT_ONLINE_QUALITY_FLOOR
+            )
             scores = compute_hybrid_score(
                 semantic_similarity=hit_scores[doc.id],
                 rating=doc.rating,
@@ -375,6 +399,7 @@ class HybridDoctorSearchService:
                 unrated_prior=self._unrated_rating_prior,
                 is_online=doc.is_online,
                 online_priority_flipped=triage_decision.online_priority_flipped,
+                urgent_quality_floor=urgent_floor,
             )
             scored_candidates.append((scores, doc))
 
@@ -410,6 +435,43 @@ class HybridDoctorSearchService:
             items=top_items,
         )
 
+    def _build_telemetry_event(
+        self,
+        *,
+        effective_query: str,
+        request: DoctorSemanticSearchRequest,
+        response: DoctorSemanticSearchResponse,
+        latency_total_ms: float,
+        stage_latencies_ms: dict[str, float],
+        embedding_cache_hit: bool,
+        llm_cache_hit: bool,
+    ) -> TelemetryEvent:
+        gate = response.confidence_gate
+        return TelemetryEvent(
+            query_hash=_hash_query_pii_free(effective_query),
+            query_length=len(effective_query),
+            specialty_filter=request.specialty_slug,
+            emergency_level=response.emergency_level,
+            confidence_gate_escalated=bool(gate and gate.escalate_to_llm),
+            confidence_gate_triggers_json=list(gate.triggered_conditions) if gate else [],
+            fail_open_triggered=response.fail_open_triggered,
+            degraded_mode=response.degraded_mode,
+            degraded_reason=response.degraded_reason,
+            embedding_cache_hit=embedding_cache_hit,
+            llm_cache_hit=llm_cache_hit,
+            top_score=gate.initial_top_score if gate else None,
+            specialty_margin=gate.specialty_margin if gate else None,
+            result_count=response.total,
+            latency_total_ms=round(latency_total_ms, 2),
+            stage_latencies_json={k: round(v, 2) for k, v in stage_latencies_ms.items()},
+            embedding_model=self._embedder.model_name,
+            online_llm_model=(
+                self._online_llm.model_name if self._online_llm is not None else None
+            ),
+            enrichment_version=self._enrichment_version,
+            collection_alias=self._doctors_alias,
+        )
+
     async def _arecord_telemetry(
         self,
         db: AsyncSession,
@@ -425,30 +487,14 @@ class HybridDoctorSearchService:
         if not self._telemetry_enabled:
             return
         try:
-            gate = response.confidence_gate
-            event = TelemetryEvent(
-                query_hash=_hash_query_pii_free(effective_query),
-                query_length=len(effective_query),
-                specialty_filter=request.specialty_slug,
-                emergency_level=response.emergency_level,
-                confidence_gate_escalated=bool(gate and gate.escalate_to_llm),
-                confidence_gate_triggers_json=list(gate.triggered_conditions) if gate else [],
-                fail_open_triggered=response.fail_open_triggered,
-                degraded_mode=response.degraded_mode,
-                degraded_reason=response.degraded_reason,
+            event = self._build_telemetry_event(
+                effective_query=effective_query,
+                request=request,
+                response=response,
+                latency_total_ms=latency_total_ms,
+                stage_latencies_ms=stage_latencies_ms,
                 embedding_cache_hit=embedding_cache_hit,
                 llm_cache_hit=llm_cache_hit,
-                top_score=gate.initial_top_score if gate else None,
-                specialty_margin=gate.specialty_margin if gate else None,
-                result_count=response.total,
-                latency_total_ms=round(latency_total_ms, 2),
-                stage_latencies_json={k: round(v, 2) for k, v in stage_latencies_ms.items()},
-                embedding_model=self._embedder.model_name,
-                online_llm_model=(
-                    self._online_llm.model_name if self._online_llm is not None else None
-                ),
-                enrichment_version=self._enrichment_version,
-                collection_alias=self._doctors_alias,
             )
             db.add(event)
             await db.commit()
@@ -458,6 +504,39 @@ class HybridDoctorSearchService:
                 await db.rollback()
             except Exception:  # noqa: BLE001
                 pass
+
+    async def _arecord_telemetry_isolated(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        effective_query: str,
+        request: DoctorSemanticSearchRequest,
+        response: DoctorSemanticSearchResponse,
+        latency_total_ms: float,
+        stage_latencies_ms: dict[str, float],
+        embedding_cache_hit: bool,
+        llm_cache_hit: bool,
+    ) -> None:
+        """Persist PII-free telemetry inside a background session (non-blocking UX, P2-A12)."""
+        if not self._telemetry_enabled:
+            return
+        try:
+            async with session_factory() as bg_db:
+                await self._arecord_telemetry(
+                    bg_db,
+                    effective_query=effective_query,
+                    request=request,
+                    response=response,
+                    latency_total_ms=latency_total_ms,
+                    stage_latencies_ms=stage_latencies_ms,
+                    embedding_cache_hit=embedding_cache_hit,
+                    llm_cache_hit=llm_cache_hit,
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Background telemetry session failed (fail-open): %s",
+                type(exc).__name__,
+            )
 
     def search(
         self,
@@ -597,10 +676,20 @@ class HybridDoctorSearchService:
         self,
         db: AsyncSession,
         request: DoctorSemanticSearchRequest,
+        *,
+        background_tasks: BackgroundTasks | None = None,
+        telemetry_session_factory: async_sessionmaker[AsyncSession] | None = None,
     ) -> DoctorSemanticSearchResponse:
-        """100% async search with exact hash cache, P0-03 Fail-Open & PII-free telemetry."""
+        """100% async search with TTL alias refresh, exact hash cache & P0-03 Fail-Open."""
         t_start = time.perf_counter()
         stages: dict[str, float] = {}
+
+        # Refresh TTL-cached alias target so runtime Blue-Green swaps invalidate cache keys (P1-A06)
+        resolved_alias = await self._async_vector_store.resolve_alias_target(self._doctors_alias)
+        if resolved_alias and (
+            resolved_alias != self._doctors_alias or not self._alias_target_overridden
+        ):
+            self._alias_target = resolved_alias
 
         if request.specialty_slug is not None:
             specialty_exists = (
@@ -711,34 +800,46 @@ class HybridDoctorSearchService:
         )
 
         active_signals: LLMClinicalSignals = det_signals
+        skip_online_llm_shared_outage = (
+            degraded_reason == "embedding_fallback_sparse"
+            and _shares_upstream_gateway(self._embedder, self._online_llm)
+        )
         if gate_result.escalate_to_llm and self._online_llm is not None:
-            t0 = time.perf_counter()
-            llm_key = build_versioned_cache_key(
-                namespace="llm",
-                normalized_query=effective_query,
-                model_name=self._online_llm.model_name,
-                alias_target=self._alias_target,
-                enrichment_version=self._enrichment_version,
-            )
-            cached_sig = await self._cache.aget_signals(llm_key)
-            if cached_sig is not None:
-                try:
-                    active_signals = LLMClinicalSignals.model_validate(cached_sig)
-                    llm_cache_hit = True
-                except Exception:  # noqa: BLE001
-                    cached_sig = None
-            if cached_sig is None:
-                active_signals, llm_fo = await aextract_signals_with_llm(
-                    effective_query,
-                    self._online_llm,
-                    timeout_seconds=self._online_llm_timeout,
+            if skip_online_llm_shared_outage:
+                logger.warning(
+                    "Skipping online LLM call because shared upstream gateway failed "
+                    "during embedding (P1-A07)."
                 )
-                fail_open_triggered = fail_open_triggered or llm_fo
-                if not llm_fo:
-                    await self._cache.aset_signals(
-                        llm_key, active_signals.model_dump(), ttl_seconds=self._llm_ttl
+                fail_open_triggered = True
+                stages["online_llm_skipped_ms"] = 0.0
+            else:
+                t0 = time.perf_counter()
+                llm_key = build_versioned_cache_key(
+                    namespace="llm",
+                    normalized_query=effective_query,
+                    model_name=self._online_llm.model_name,
+                    alias_target=self._alias_target,
+                    enrichment_version=self._enrichment_version,
+                )
+                cached_sig = await self._cache.aget_signals(llm_key)
+                if cached_sig is not None:
+                    try:
+                        active_signals = LLMClinicalSignals.model_validate(cached_sig)
+                        llm_cache_hit = True
+                    except Exception:  # noqa: BLE001
+                        cached_sig = None
+                if cached_sig is None:
+                    active_signals, llm_fo = await aextract_signals_with_llm(
+                        effective_query,
+                        self._online_llm,
+                        timeout_seconds=self._online_llm_timeout,
                     )
-            stages["online_llm_ms"] = (time.perf_counter() - t0) * 1000
+                    fail_open_triggered = fail_open_triggered or llm_fo
+                    if not llm_fo:
+                        await self._cache.aset_signals(
+                            llm_key, active_signals.model_dump(), ttl_seconds=self._llm_ttl
+                        )
+                stages["online_llm_ms"] = (time.perf_counter() - t0) * 1000
 
         if active_signals.clinical_expansion_terms and hit_scores and query_vector is not None:
             expansion_text = f"{effective_query} | " + " ".join(
@@ -820,14 +921,27 @@ class HybridDoctorSearchService:
         stages["rank_serialize_ms"] = (time.perf_counter() - t0) * 1000
         total_ms = (time.perf_counter() - t_start) * 1000
 
-        await self._arecord_telemetry(
-            db,
-            effective_query=effective_query,
-            request=request,
-            response=response,
-            latency_total_ms=total_ms,
-            stage_latencies_ms=stages,
-            embedding_cache_hit=emb_cache_hit,
-            llm_cache_hit=llm_cache_hit,
-        )
+        if background_tasks is not None and telemetry_session_factory is not None:
+            background_tasks.add_task(
+                self._arecord_telemetry_isolated,
+                telemetry_session_factory,
+                effective_query=effective_query,
+                request=request,
+                response=response,
+                latency_total_ms=total_ms,
+                stage_latencies_ms=stages,
+                embedding_cache_hit=emb_cache_hit,
+                llm_cache_hit=llm_cache_hit,
+            )
+        else:
+            await self._arecord_telemetry(
+                db,
+                effective_query=effective_query,
+                request=request,
+                response=response,
+                latency_total_ms=total_ms,
+                stage_latencies_ms=stages,
+                embedding_cache_hit=emb_cache_hit,
+                llm_cache_hit=llm_cache_hit,
+            )
         return response

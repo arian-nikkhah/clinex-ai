@@ -140,16 +140,19 @@ class InMemoryHashCache:
 
 
 class RedisHashCache:
-    """Fail-open async Redis exact-hash cache powered by `redis.asyncio`."""
+    """Fail-open async Redis exact-hash cache with a lightweight circuit breaker (P1-A07)."""
 
     def __init__(
         self,
         redis_url: str,
         *,
-        socket_timeout_seconds: float = 1.0,
+        socket_timeout_seconds: float = 0.25,
+        circuit_breaker_seconds: float = 30.0,
     ) -> None:
         import redis.asyncio as aioredis
 
+        self._circuit_breaker_seconds = max(0.0, circuit_breaker_seconds)
+        self._breaker_open_until: float = 0.0
         self._client: Any = aioredis.from_url(
             redis_url,
             decode_responses=True,
@@ -157,20 +160,40 @@ class RedisHashCache:
             socket_timeout=socket_timeout_seconds,
         )
 
+    @property
+    def circuit_open(self) -> bool:
+        return time.monotonic() < self._breaker_open_until
+
+    def _trip_breaker(self, exc: Exception, op: str) -> None:
+        if self._circuit_breaker_seconds > 0:
+            self._breaker_open_until = time.monotonic() + self._circuit_breaker_seconds
+        logger.warning(
+            "Redis %s failed (fail-open, breaker open %.0fs): %s",
+            op,
+            self._circuit_breaker_seconds,
+            type(exc).__name__,
+        )
+
+    def _close_breaker(self) -> None:
+        self._breaker_open_until = 0.0
+
     async def aget_embedding(self, key: str) -> list[float] | None:
+        if self.circuit_open:
+            return None
         try:
             raw = await self._client.get(key)
+            self._close_breaker()
             if not raw:
                 return None
             parsed = json.loads(raw)
             if isinstance(parsed, list) and parsed:
                 return [float(x) for x in parsed]
         except Exception as exc:  # noqa: BLE001 — strict Fail-Open on cache errors
-            logger.warning("Redis embedding cache read failed (fail-open): %s", type(exc).__name__)
+            self._trip_breaker(exc, "embedding cache read")
         return None
 
     async def aset_embedding(self, key: str, vector: list[float], *, ttl_seconds: int) -> None:
-        if not vector:
+        if not vector or self.circuit_open:
             return
         try:
             await self._client.set(
@@ -178,35 +201,47 @@ class RedisHashCache:
                 json.dumps(vector, separators=(",", ":")),
                 ex=max(1, ttl_seconds),
             )
+            self._close_breaker()
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Redis embedding cache write failed (fail-open): %s", type(exc).__name__)
+            self._trip_breaker(exc, "embedding cache write")
 
     async def aget_signals(self, key: str) -> dict[str, Any] | None:
+        if self.circuit_open:
+            return None
         try:
             raw = await self._client.get(key)
+            self._close_breaker()
             if not raw:
                 return None
             parsed = json.loads(raw)
             return parsed if isinstance(parsed, dict) else None
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Redis signals cache read failed (fail-open): %s", type(exc).__name__)
+            self._trip_breaker(exc, "signals cache read")
         return None
 
     async def aset_signals(self, key: str, signals: dict[str, Any], *, ttl_seconds: int) -> None:
+        if self.circuit_open:
+            return
         try:
             await self._client.set(
                 key,
                 json.dumps(signals, ensure_ascii=False, separators=(",", ":")),
                 ex=max(1, ttl_seconds),
             )
+            self._close_breaker()
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Redis signals cache write failed (fail-open): %s", type(exc).__name__)
+            self._trip_breaker(exc, "signals cache write")
 
     async def ping(self) -> bool:
+        if self.circuit_open:
+            return False
         try:
-            return bool(await self._client.ping())
+            ok = bool(await self._client.ping())
+            if ok:
+                self._close_breaker()
+            return ok
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Redis ping failed (fail-open): %s", type(exc).__name__)
+            self._trip_breaker(exc, "ping")
             return False
 
     async def aclose(self) -> None:

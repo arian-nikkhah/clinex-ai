@@ -250,6 +250,47 @@ _PSYCHO_HINTS = (
     "کودک",
 )
 
+# Explicit clinical whitelist for noun-level `negated_conditions` (P3-A16)
+_CLINICAL_NEGATABLE_TERMS: frozenset[str] = frozenset(
+    {
+        "سردرد",
+        "تب",
+        "لرز",
+        "تشنج",
+        "سرگیجه",
+        "تهوع",
+        "استفراغ",
+        "افسردگی",
+        "اضطراب",
+        "پانیک",
+        "بی‌حسی",
+        "بیحسی",
+        "گزگز",
+        "فلج",
+        "تاری",
+        "لرزش",
+        "بی‌خوابی",
+        "بیخوابی",
+        "خودکشی",
+        "خودزنی",
+        "درد",
+        "سکته",
+        "توهم",
+        "وسواس",
+        "تپش",
+        "تنگی",
+        "ضعف",
+        "فراموشی",
+        "خونریزی",
+        "آسیب",
+        "خشکی",
+        "خواب‌آلودگی",
+        "میگرن",
+        "صرع",
+        "دوبینی",
+    }
+)
+
 # Canonical Persian keyword -> clinical flag mapping used when filtering LLM negated_conditions
 _FLAG_KEYWORDS: dict[str, tuple[str, ...]] = {
     "hemiparesis": ("فلج", "یک سمت"),
@@ -349,7 +390,8 @@ def extract_deterministic_signals(
             ["ADHD", "نقص توجه و بیش‌فعالی", "اختلالات دوپامینی مغز", "dopaminergic pathway"]
         )
 
-    neg_nouns = re.findall(r"([\u0600-\u06FF\u200c]+)\s+(?:ندارم|نداشتم|نیست)", text)
+    raw_neg_nouns = re.findall(r"([\u0600-\u06FF\u200c]+)\s+(?:ندارم|نداشتم|نیست)", text)
+    neg_nouns = [noun for noun in raw_neg_nouns if noun in _CLINICAL_NEGATABLE_TERMS]
     negated_conditions = list(dict.fromkeys([*negated_conditions, *neg_nouns]))[:8]
     multi_complaint = text.count(" و ") >= 2 or "همراه با" in text
 

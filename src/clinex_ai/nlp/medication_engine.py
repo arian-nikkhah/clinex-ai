@@ -15,17 +15,17 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
 from rapidfuzz import fuzz
 
+from clinex_ai.core.config import resolve_data_dir
 from clinex_ai.nlp.phonetic import fold_persian_phonetic, weighted_persian_edit_distance
 from clinex_ai.schemas.clinical import MedicationCheckResult, MedicationMention
 from clinex_ai.schemas.common import clean_text
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
-_RAW_SOURCES_DIR = _PROJECT_ROOT / "data" / "raw_sources"
-_LEXICON_CACHE_PATH = _PROJECT_ROOT / "data" / "processed" / "medication_lexicon_cache.json"
+_DATA_DIR = resolve_data_dir()
+_RAW_SOURCES_DIR = _DATA_DIR / "raw_sources"
+_LEXICON_CACHE_PATH = _DATA_DIR / "processed" / "medication_lexicon_cache.json"
 
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9\-]{2,}|[\u0600-\u06FF\u200c]{3,}")
 _DOSE_RE = re.compile(
@@ -507,11 +507,14 @@ class MedicationAwarenessEngine:
             if not records:
                 records = _build_native_lexicon_from_disk()
                 if len(records) > 100:
-                    _LEXICON_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-                    _LEXICON_CACHE_PATH.write_text(
-                        json.dumps(records, ensure_ascii=False),
-                        encoding="utf-8",
-                    )
+                    try:
+                        _LEXICON_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+                        _LEXICON_CACHE_PATH.write_text(
+                            json.dumps(records, ensure_ascii=False),
+                            encoding="utf-8",
+                        )
+                    except OSError:
+                        pass
         else:
             for item in _CORE_NEURO_PSYCH_SEED:
                 for alias in item.aliases:
@@ -563,32 +566,66 @@ class MedicationAwarenessEngine:
                     return True
         return False
 
+    def _extract_local_dose_duration(
+        self,
+        cleaned: str,
+        start: int,
+        end: int,
+        prev_end: int,
+        next_start: int,
+    ) -> tuple[str | None, str | None]:
+        """Extract dose and duration strictly scoped to the mention's local clause (P1-A09).
+
+        Prevents multi-drug bleed such as assigning Sertraline's `'50 میلی‌گرم'` / `'3 ماه'`
+        to a neighboring un-dosed `'ملاتونین'`.
+        """
+        right_slice = cleaned[end:next_start]
+        # Stop at clause delimiters or coordinating conjunctions separating another medication
+        right_stop = re.search(r"(?:[،,;؛.\n]|\s+(?:ولی|اما|همراه\s+با|و)\s+)", right_slice)
+        right_window = right_slice[: right_stop.start()] if right_stop else right_slice
+
+        left_slice = cleaned[prev_end:start]
+        left_splits = list(re.finditer(r"(?:[،,;؛.\n]|\s+(?:ولی|اما|همراه\s+با|و)\s+)", left_slice))
+        left_window = left_slice[left_splits[-1].end() :] if left_splits else left_slice
+
+        dose_match = _DOSE_RE.search(right_window) or _DOSE_RE.search(left_window)
+        duration_match = _DURATION_RE.search(right_window) or _DURATION_RE.search(left_window)
+        return (
+            dose_match.group(0).strip() if dose_match else None,
+            duration_match.group(0).strip() if duration_match else None,
+        )
+
     def scan(self, text: str) -> MedicationCheckResult:
         """Detect medication mentions without ever silently mutating user text."""
         cleaned = clean_text(text)
         lowered = cleaned.lower()
         has_med_context = any(cue in lowered for cue in _MED_CONTEXT_CUES)
 
-        dose_match = _DOSE_RE.search(cleaned)
-        duration_match = _DURATION_RE.search(cleaned)
-        dose_text = dose_match.group(0) if dose_match else None
-        duration_text = duration_match.group(0) if duration_match else None
+        raw_tokens = list(_WORD_RE.finditer(lowered))
+        # Build non-overlapping candidate spans prioritizing 2-word exact phrases
+        candidates: list[tuple[int, int, str]] = []
+        skip_next = False
+        for idx, tok_match in enumerate(raw_tokens):
+            if skip_next:
+                skip_next = False
+                continue
+            tok = tok_match.group(0)
+            if idx + 1 < len(raw_tokens):
+                next_match = raw_tokens[idx + 1]
+                between = lowered[tok_match.end() : next_match.start()]
+                if between.strip() == "":
+                    bigram = f"{tok} {next_match.group(0)}"
+                    if bigram in self._exact_map:
+                        candidates.append((tok_match.start(), next_match.end(), bigram))
+                        skip_next = True
+                        continue
+            candidates.append((tok_match.start(), tok_match.end(), tok))
 
-        tokens = _WORD_RE.findall(lowered)
-        mentions: list[MedicationMention] = []
+        resolved_hits: list[tuple[int, int, str, dict[str, object], str, float]] = []
         seen_canonicals: set[str] = set()
         has_ambiguous = False
 
-        # Also check 2-word phrases (e.g., "متیل فنیدات", "اس سیتالوپرام")
-        candidates_to_check: list[str] = []
-        for idx, tok in enumerate(tokens):
-            if idx + 1 < len(tokens):
-                bigram = f"{tok} {tokens[idx + 1]}"
-                if bigram in self._exact_map:
-                    candidates_to_check.append(bigram)
-            candidates_to_check.append(tok)
-
-        for tok in candidates_to_check:
+        for start, end, tok in candidates:
             if tok in _NON_DRUG_STOPWORDS or len(tok) < 4:
                 continue
 
@@ -598,15 +635,12 @@ class MedicationAwarenessEngine:
 
             if tok in self._exact_map:
                 matched_rec = self._exact_map[tok]
-                # Only treat generic non-core Iran FDA matches as drug mentions when med context
-                # is present OR token belongs to the core neuro-psych seed
                 src = str(matched_rec.get("source", ""))
                 if "core_" not in src and not has_med_context:
                     continue
                 match_type = "exact"
                 confidence = 1.0
             elif has_med_context and len(tok) >= 5:
-                # Fuzzy scan ONLY over curated core neuro-psych drugs + phonetic matches
                 best_key: str | None = None
                 best_dist = 99.0
                 best_ratio = 0.0
@@ -634,7 +668,17 @@ class MedicationAwarenessEngine:
             if canonical in seen_canonicals:
                 continue
             seen_canonicals.add(canonical)
+            resolved_hits.append((start, end, tok, matched_rec, match_type, confidence))
 
+        mentions: list[MedicationMention] = []
+        for idx, (start, end, tok, matched_rec, match_type, confidence) in enumerate(resolved_hits):
+            prev_end = resolved_hits[idx - 1][1] if idx > 0 else 0
+            next_start = resolved_hits[idx + 1][0] if idx + 1 < len(resolved_hits) else len(cleaned)
+            dose_text, duration_text = self._extract_local_dose_duration(
+                cleaned, start, end, prev_end, next_start
+            )
+
+            canonical = str(matched_rec.get("canonical_generic") or matched_rec["display_name"])
             display_name = str(matched_rec["display_name"])
             dose_needed = dose_text is None
             duration_needed = duration_text is None

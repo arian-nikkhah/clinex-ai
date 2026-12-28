@@ -9,7 +9,33 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+def resolve_project_root() -> Path:
+    """Resolve repository/runtime root cleanly for both editable and installed packages."""
+    env_root = os.environ.get("CLINEX_PROJECT_ROOT", "").strip()
+    if env_root:
+        return Path(env_root).resolve()
+    env_data = os.environ.get("CLINEX_DATA_DIR", "").strip()
+    if env_data:
+        return Path(env_data).resolve().parent
+    here = Path(__file__).resolve()
+    for candidate in here.parents:
+        if (candidate / "pyproject.toml").is_file() or (candidate / ".git").exists():
+            return candidate
+    if (Path.cwd() / "data").is_dir():
+        return Path.cwd().resolve()
+    return here.parents[3]
+
+
+def resolve_data_dir() -> Path:
+    """Resolve data directory honoring `CLINEX_DATA_DIR` inside containers (P0-A04)."""
+    env_data = os.environ.get("CLINEX_DATA_DIR", "").strip()
+    if env_data:
+        return Path(env_data).resolve()
+    return resolve_project_root() / "data"
+
+
+_PROJECT_ROOT = resolve_project_root()
 
 
 def _strip_inline_comment(raw_value: str) -> str:
@@ -124,6 +150,9 @@ class Settings(BaseModel):
     online_llm_timeout_ms: int = Field(default=10000, ge=100, le=30000)
     confidence_gate_min_score: float = Field(default=0.55, ge=0.0, le=1.0)
     confidence_gate_specialty_margin: float = Field(default=0.06, ge=0.0, le=1.0)
+
+    # Runtime data directory (Docker / non-editable install safe, P0-A04)
+    clinex_data_dir: str | None = Field(default=None)
 
     # Phase A: Redis Exact Versioned Hash Cache, Embedding Resilience & Telemetry
     redis_url: str | None = Field(default=None)

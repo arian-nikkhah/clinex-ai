@@ -7,10 +7,11 @@ import json
 import sys
 from pathlib import Path
 
+from clinex_ai.core.config import resolve_project_root
 from clinex_ai.db.session import create_db_engine, get_session_factory, init_db
 from clinex_ai.etl.loader import load_specialties_from_json, run_etl_from_files
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_PROJECT_ROOT = resolve_project_root()
 
 
 def _resolve_path(path: Path) -> Path:

@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
 
-from clinex_ai.core.config import Settings
+from clinex_ai.core.config import Settings, resolve_project_root
 from clinex_ai.db import (
     create_db_engine,
     get_session_factory,
@@ -23,7 +22,7 @@ from clinex_ai.providers.gapgpt import GapGPTEmbeddingProvider, GapGPTLLMProvide
 from clinex_ai.search.indexer import sync_clinical_bridges_to_qdrant, sync_doctors_hybrid_v2
 from clinex_ai.search.vector_store import QdrantVectorStore
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_PROJECT_ROOT = resolve_project_root()
 
 
 def main() -> int:

@@ -7,6 +7,7 @@ import threading
 from collections.abc import AsyncGenerator, Generator
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from fastapi import Request
 from sqlalchemy import Engine, create_engine, event
@@ -19,10 +20,10 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from clinex_ai.core.config import Settings, get_settings
+from clinex_ai.core.config import Settings, get_settings, resolve_project_root
 from clinex_ai.db.base import Base
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_PROJECT_ROOT = resolve_project_root()
 _APP_DB_LOCK = threading.Lock()
 
 
@@ -164,7 +165,15 @@ def init_db(engine: Engine | None = None) -> None:
 
 # --- Phase A: Async SQLAlchemy Engine & Session Helpers (`asyncpg` / `aiosqlite`) ---
 
-_APP_ASYNC_DB_LOCK = asyncio.Lock()
+
+def _get_app_async_db_lock(state: Any) -> asyncio.Lock:
+    """Return an event-loop-local asyncio.Lock stored on app.state (P2-A12)."""
+    loop = asyncio.get_running_loop()
+    lock_pair = getattr(state, "_async_db_lock_pair", None)
+    if lock_pair is None or lock_pair[0] is not loop:
+        lock_pair = (loop, asyncio.Lock())
+        state._async_db_lock_pair = lock_pair
+    return lock_pair[1]  # type: ignore[no-any-return]
 
 
 def _to_async_url(url: str) -> str:
@@ -242,7 +251,7 @@ async def get_async_db(request: Request) -> AsyncGenerator[AsyncSession, None]:
     state = request.app.state
     factory: async_sessionmaker[AsyncSession] | None = getattr(state, "async_session_factory", None)
     if factory is None:
-        async with _APP_ASYNC_DB_LOCK:
+        async with _get_app_async_db_lock(state):
             factory = getattr(state, "async_session_factory", None)
             if factory is None:
                 app_settings: Settings = getattr(state, "settings", None) or get_settings()

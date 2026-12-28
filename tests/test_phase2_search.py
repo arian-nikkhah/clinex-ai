@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from clinex_ai.api.v1.deps import get_hybrid_search_service
+from clinex_ai.api.v1.deps import aget_hybrid_search_service
 from clinex_ai.core.config import Settings
 from clinex_ai.db import (
     Doctor,
@@ -257,7 +257,7 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
                 yield session
 
         app.dependency_overrides[get_async_db] = _override_async_db
-        app.dependency_overrides[get_hybrid_search_service] = lambda: search_service
+        app.dependency_overrides[aget_hybrid_search_service] = lambda: search_service
 
         with TestClient(app) as client:
             # Verify OpenAPI route registration

@@ -9,11 +9,12 @@
 ## 1. Infrastructure Stack (Docker Compose — 3 Services + API Image)
 
 - **`docker-compose.yml`** & **`Dockerfile`** provide a reproducible, persistent production-style backend stack free of Windows `portalocker` file locks:
-  - **`clinex-postgres`** (`postgres:16-alpine`, port `5432`) — primary relational store with persistent volume and healthcheck.
-  - **`clinex-qdrant`** (`qdrant/qdrant:v1.13.4`, ports `6333`/`6334`) — vector database with native Qdrant Aliases and healthcheck.
-  - **`clinex-redis`** (`redis:7-alpine`, port `6379`) — exact versioned hash cache with healthcheck.
-  - **`api` profile** (`profiles: ["app"]`) — builds cleanly via `docker compose --profile app build api` (`Image clinex-ai-api Built`).
-- **Minor Version Note:** `.venv` uses `qdrant-client 1.20.1` against `qdrant/qdrant:v1.13.4` (emits a benign client/server minor-version `UserWarning` during remote calls; functional tests and sparse/hybrid queries pass cleanly).
+  - **`clinex-postgres`** (`postgres:16-alpine`, port `127.0.0.1:5432`) — primary relational store with persistent volume and healthcheck.
+  - **`clinex-qdrant`** (`qdrant/qdrant:v1.20.4`, ports `127.0.0.1:6333`/`6334`) — vector database matched to `qdrant-client 1.20.1` (`0` version warnings, native MMR/RRF/Alias support).
+  - **`clinex-redis`** (`redis:7-alpine`, port `127.0.0.1:6379`) — exact versioned hash cache with `0.25s` timeout & `30s` circuit breaker.
+  - **`api` profile** (`profiles: ["app"]`) — hardened non-root (`USER clinex`), `ENV CLINEX_DATA_DIR=/app/data`, includes `data/processed/medication_lexicon_cache.json` (5,975 entries), `HEALTHCHECK` against `/api/v1/health/ready`, binds `127.0.0.1:8000`.
+- **Migrations:** `0001_phase_a_initial` + `0002_phase_a_triggers` (adds PostgreSQL `clinex_set_updated_at()` function and 4 `BEFORE UPDATE` triggers matching `db/schema.sql`; no-op on SQLite).
+- **Readiness Probe:** `GET /api/v1/health/ready` checks live DB, Qdrant, and Redis (`503 not_ready` if DB or Qdrant down; `200 degraded` if only Fail-Open Redis is down).
 
 ---
 
@@ -84,6 +85,36 @@
 | Live Embedding outage against Qdrant Server | `200 OK`, `total=120`, `fail_open=True`, `degraded=True`, `degraded_reason="embedding_fallback_sparse"` (`0%` HTTP 500) |
 | PostgreSQL `telemetry_events` privacy check | `total_rows=5`, `latest_hash_len=64`, **`pii_leak=False`** |
 | `docker compose --profile app build api` | Exit `0` (`Image clinex-ai-api Built`) |
+| `GET /api/v1/health/ready` (inside `clinex-api`) | `200 ready` (`database: ok`, `qdrant: ok`, `redis: ok`) |
+| Container user (`whoami`) & ports | `clinex` (non-root); all 4 services bound to `127.0.0.1` |
+| In-container medication lexicon (`CLINEX_DATA_DIR=/app/data`) | `5,975` entries loaded (`0%` loss) |
+| Qdrant Server `v1.20.4` counts & warnings | `clinex_doctors_v2=291`, `clinex_bridges_v1=18`, `MMR_PROBE_OK=3`, `0` version warnings |
+| PostgreSQL 16 + Alembic `0002_phase_a_triggers (head)` | `doctors=291`, `specialties=3`, `nodes=75`, `edges=110`, `4` `updated_at` triggers active |
+| In-container Fail-Open (`degraded_mode`) search | `200 OK`, `total=120`, `returned=5`, `top_specialty=neurology`, `fail_open=True`, `degraded=True` (`0%` HTTP 500) |
 | `ruff check src tests eval` | `All checks passed!` (`0` errors) |
-| `mypy src tests` | `Success: no issues found in 69 source files` (`0` errors) |
-| `pytest -v` | **`109 passed`**, `1 warning` (client/server Qdrant minor version notice) |
+| `mypy src tests eval` | `Success: no issues found in 71 source files` (`0` errors) |
+| `pytest --cov=src/clinex_ai` | **`125 passed`**, **`79%` total coverage** (`0` Qdrant warnings) |
+
+---
+
+## 8. Architectural Hardening Updates (Pre-Merge Sprint — Option 3)
+
+- **`P0-A04` (Container Data Paths):** Added `clinex_data_dir`, `resolve_project_root()`, and `resolve_data_dir()` in `core/config.py`; replaced all 8 fragile `parents[3]` references; un-ignored and copied `data/processed/medication_lexicon_cache.json` (`5,975` entries) in `.dockerignore`/`Dockerfile`.
+- **`P1-A06` (Live Blue-Green Alias Refresh):** Added `30s` TTL cache on `AsyncQdrantVectorStore.resolve_alias_target` and `is_hybrid_collection`, refreshed at `asearch(...)`.
+- **`P1-A07` (Cascade Timeout, 429 Retry, Redis Circuit Breaker & Sparse Floor):** Added `RateLimitError` (`HTTP 429`) to transient retries, `0.25s` timeout + `30s` circuit breaker in `RedisHashCache`, shared-gateway outage check skipping redundant `online_llm` calls during primary embedding failure, and `urgent_quality_floor=0.30` in `degraded_mode`.
+- **`P1-A09` (Multi-Drug Dose Scoping):** Scoped dose/duration extraction locally per medication mention clause (`auto_modified_count=0`, `requires_confirmation=True` preserved) plus `OSError` guard on lexicon cache writes.
+- **`P2-A12` / `P2-A13` / `P3-A16`:** Wired `aget_hybrid_search_service`, per-loop async DB lock, non-blocking `BackgroundTasks` telemetry, `GapGPTRerankerProvider.arerank`, 4-level `RedFlagAlert.severity` (`none | soft_screening | urgent | emergency`), Alembic `0002_phase_a_triggers`, `mssql` URL detection in `alembic/env.py`, and clinical whitelist on `negated_conditions`.
+
+---
+
+## 9. ADR: `P0-A01..A03` V2 — Hybrid Safety Guardrails (Next Independent Task)
+
+- **Decision:** Decouple Phase A infrastructure hardening from unconstrained Persian triage redesign. `nlp/negation.py` and `triage/signal_extractor.py` regex rules are **reverted/frozen at the NEON-approved `54/54` baseline** (`b76816a`) on `feat/p0-phase-a` (with only the non-regex `P3-A16` clinical noun whitelist added to `negated_conditions`). Further pure-regex patching (Option 2) is rejected.
+- **Empirical Evidence (Why Pure Regex Was Stopped):** Two independent blind adversarial test sets (generated without reading source code or tests) proved a hard lexical ceiling on unconstrained colloquial Persian, metaphors, and multi-turn replies:
+  - **Strike 1 (Blind Set `B01..B15`):** `7/15` passed, **`3` missed Level 3 emergencies** (`B01`, `B10`, `B13`). One structural pass lifted Set B to `14/15` (`0` missed L3).
+  - **Strike 2 (Blind Set `C01..C15`):** `5/15` passed, **`5` missed Level 3 emergencies** (`C01`, `C02`, `C09`, `C13`, `C15`).
+  - Further regex expansion risks hidden overfitting while silently missing real emergencies.
+- **Approved Architecture for Next Independent Task (Option 1 — 3-Layer Hybrid Safety Guardrails):**
+  1. **Layer 1 (`negation.py` + `signal_extractor.py`):** Fast explicit safety floor (`<1ms`) + word-order-independent **high-recall risk-root trigger** (no brittle phrase-order regexes).
+  2. **Layer 2 (`LLMClinicalSignals`):** Online semantic judge invoked **only** for the ~10–15% ambiguous/risky messages flagged by Layer 1 (evaluated end-to-end as Layer 1 + Layer 2 targeting **`0` missed L3** on fresh blind sets; replaceable later with a compact local classifier).
+  3. **Layer 3 (`rules_engine.py` + Fail-Safe):** Deterministic 4-level policy; if the LLM API fails while a Layer-1 risk root is active, display a general precautionary `115` emergency banner (`blocks_user_flow=False`).

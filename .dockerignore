@@ -11,7 +11,8 @@ __pycache__/
 .ruff_cache/
 data/raw/
 data/raw_sources/
-data/processed/
+data/processed/*
+!data/processed/medication_lexicon_cache.json
 docs/PERSONAL_GUIDE_FA.md
 tests/
 eval/

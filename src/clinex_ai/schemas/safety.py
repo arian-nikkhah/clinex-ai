@@ -24,10 +24,10 @@ class SafetyDisclaimer(BaseSchema):
 
 
 class RedFlagAlert(BaseSchema):
-    """Immediate emergency alert payload (never forces hard session lockout)."""
+    """4-level clinical alert payload (never forces hard session lockout)."""
 
     triggered: bool = False
-    severity: Literal["none", "urgent", "emergency"] = "none"
+    severity: Literal["none", "soft_screening", "urgent", "emergency"] = "none"
     detected_signals: list[str] = Field(default_factory=list)
     emergency_contact_number: str = Field(default="115")
     guidance_fa: str | None = None
@@ -35,8 +35,12 @@ class RedFlagAlert(BaseSchema):
 
     @model_validator(mode="after")
     def _validate_red_flag_consistency(self) -> RedFlagAlert:
-        if not self.triggered and self.severity != "none":
-            raise ValueError("severity must be 'none' when triggered is False.")
-        if self.triggered and self.severity == "none":
-            raise ValueError("severity must be 'urgent' or 'emergency' when triggered is True.")
+        if self.severity in {"none", "soft_screening"} and self.triggered:
+            raise ValueError(
+                "triggered must be False when severity is 'none' or 'soft_screening'."
+            )
+        if self.severity in {"urgent", "emergency"} and not self.triggered:
+            raise ValueError(
+                "triggered must be True when severity is 'urgent' or 'emergency'."
+            )
         return self

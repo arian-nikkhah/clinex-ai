@@ -17,11 +17,11 @@ from qdrant_client import QdrantClient, models
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 
-from clinex_ai.core.config import Settings
+from clinex_ai.core.config import Settings, resolve_project_root
 from clinex_ai.db.models import ClinicalEdge, ClinicalNode, Doctor, Specialty
 from clinex_ai.db.session import create_db_engine, get_session_factory
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_PROJECT_ROOT = resolve_project_root()
 
 
 def _reset_pg_sequence(engine: Engine, table_name: str, pk_col: str = "id") -> None:
