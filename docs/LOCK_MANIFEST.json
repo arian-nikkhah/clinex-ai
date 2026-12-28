@@ -60,7 +60,7 @@
     {
       "path": "docs/ARCHITECTURE_BASELINE.md",
       "lock_level": "CONTRACT_LOCK",
-      "sha256": "dfb45e1a015552558b72084a9f3d81470a65126468ef250ec5749c6df79f0f96",
+      "sha256": "2e959bf158d3d18cf649cfeccafd110067e0d4d9b258d822ab26450497b5257d",
       "reason": "Verified living architecture baseline for commit 26c6095."
     },
     {

@@ -42,14 +42,16 @@ Baseline integrity is enforced by [LOCK_MANIFEST.json](LOCK_MANIFEST.json) (`has
 | **`HARD_LOCK`** (7 files) | [holdout_test_set.json](../eval/holdout_test_set.json), [holdout_benchmark_report.json](../eval/holdout_benchmark_report.json), [persian_negation_triage_cases.json](../tests/fixtures/persian_negation_triage_cases.json), [negation.py](../src/clinex_ai/nlp/negation.py), [signal_extractor.py](../src/clinex_ai/triage/signal_extractor.py), [0001_phase_a_initial_schema.py](../alembic/versions/0001_phase_a_initial_schema.py), [0002_phase_a_updated_at_triggers.py](../alembic/versions/0002_phase_a_updated_at_triggers.py) | Immutable baseline; requires explicit ADR update & manifest re-hash approval |
 | **`CONTRACT_LOCK`** (4 files) | [PHASE_2_5_CONTRACT.md](PHASE_2_5_CONTRACT.md), [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md), [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md), [ADR_LOG.md](ADR_LOG.md) | Contract-controlled; any edit requires synchronized manifest re-hash |
 
-### Automated Drift-Gate Checks ([test_docs_and_locks.py](../tests/test_docs_and_locks.py))
+### Automated Drift-Gate Checks ([test_docs_and_locks.py](../tests/test_docs_and_locks.py) — 14 checks)
 
-1. **Manifest Integrity:** Validates `schema_version`, `hash_mode`, `baseline_commit`, and exact LF-normalized SHA-256 digests for all entries.
-2. **Lock Coverage:** Verifies all 7 `HARD_LOCK` and 4 `CONTRACT_LOCK` files are registered.
-3. **API Route Parity:** Extracts every live `/api/v1` route (`method + path`) from `clinex_ai.main.app` and asserts coverage in [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md).
-4. **Historical Plan Hygiene:** Rejects any stale active `"Implementation Frozen"` header in [ARCHITECTURE_UPGRADE_PLAN.md](ARCHITECTURE_UPGRADE_PLAN.md).
-5. **Link Integrity:** Resolves every relative Markdown link in [INDEX.md](INDEX.md), [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md), and [ADR_LOG.md](ADR_LOG.md).
-6. **Clinical Red-Line Parity:** Verifies all 5 core red-line fields exist in both `clinex_ai.schemas` and [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md).
+1. **Manifest Integrity:** Validates `schema_version`, `hash_mode`, `baseline_commit`, canonical repo-contained POSIX paths, and exact LF-normalized SHA-256 digests for all entries.
+2. **Lock & Alembic Coverage:** Verifies all 7 `HARD_LOCK` files, every `alembic/versions/*.py` migration (excluding `__init__.py`), and all 4 `CONTRACT_LOCK` files are registered at their required lock level.
+3. **Bidirectional API Route Parity:** Asserts exact equality between live FastAPI `/api/v1` routes (`app.openapi()`) and [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md) Section 2 table.
+4. **Bidirectional SQL Table Parity:** Asserts exact equality between SQLAlchemy `Base.metadata.tables` (8 tables) and [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md) Section 3 table.
+5. **Historical Plan Hygiene:** Rejects any stale active `"Implementation Frozen"` header in [ARCHITECTURE_UPGRADE_PLAN.md](ARCHITECTURE_UPGRADE_PLAN.md).
+6. **Link Integrity:** Resolves every relative Markdown link in [README.md](../README.md), [INDEX.md](INDEX.md), [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md), and [ADR_LOG.md](ADR_LOG.md).
+7. **Clinical Red-Line Parity & Runtime Enforcement:** Verifies all 7 red-line fields exist in `clinex_ai.schemas` and [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md), and enforces Pydantic `ValidationError` rejection of invalid payloads across `SafetyDisclaimer`, `ConfirmedMedicationItem`, `MedicationMention`, `MedicationCheckResult`, `RedFlagAlert`, `EmergencyAlertBox`, `IntakeSummaryDraft`, and `IntakeSummaryRecord`.
+8. **Self-Contained Mutation Proofs (6 tests):** Uses `tmp_path` + `monkeypatch` (zero repo edits) to prove failure on 1-byte tamper, missing/downgraded `HARD_LOCK` or unregistered Alembic migration, stale `"Implementation Frozen"` header, broken/escaping Markdown links, and undocumented/ghost `/api/v1` routes or SQL tables.
 
 ---
 
