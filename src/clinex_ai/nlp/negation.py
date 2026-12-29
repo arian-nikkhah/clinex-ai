@@ -1,5 +1,8 @@
 """Reusable clause-boundary Persian negation analyzer for clinical triage (P0-01).
 
+Intentionally frozen as a Minimal V1 Baseline (non-blocking, pre-public launch).
+Deeper emergency triage work is deferred until after core symptom-to-doctor matching matures.
+
 Designed for direct reuse in Phase 3 (`LangGraph`) multi-turn conversations:
 - Splits patient messages along punctuation, newlines, and Persian contrastive/boundary
   conjunctions (`ولی`, `اما`, `ولی خب`, `فقط`, `البته`, `به‌جز`, `تا این‌که`, etc.) so

@@ -1,4 +1,8 @@
-"""Part A of 4-level triage: Objective 5-signal extractor with P0-01 negation awareness."""
+"""Part A of 4-level triage: Objective 5-signal extractor with P0-01 negation awareness.
+
+Intentionally frozen as a Minimal V1 Baseline (non-blocking, pre-public launch).
+Deeper emergency triage work is deferred until after core symptom-to-doctor matching matures.
+"""
 
 from __future__ import annotations
 

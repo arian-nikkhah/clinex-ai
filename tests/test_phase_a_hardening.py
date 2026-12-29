@@ -41,6 +41,7 @@ from clinex_ai.providers.gapgpt import (
     GapGPTLLMProvider,
     GapGPTRerankerProvider,
 )
+from clinex_ai.schemas.clinical import LLMClinicalSignals
 from clinex_ai.schemas.doctor import DoctorFilterParams
 from clinex_ai.schemas.safety import RedFlagAlert
 from clinex_ai.schemas.search import DoctorSemanticSearchRequest
@@ -49,6 +50,7 @@ from clinex_ai.search.ranking import HybridWeights
 from clinex_ai.search.service import HybridDoctorSearchService
 from clinex_ai.search.vector_store import AsyncQdrantVectorStore, VectorHit
 from clinex_ai.services.doctor_service import SQLAlchemyDoctorRepository
+from clinex_ai.triage import NoOpSemanticTriageHook, evaluate_triage_level
 from clinex_ai.triage.signal_extractor import extract_deterministic_signals
 
 
@@ -599,6 +601,88 @@ class TestResilienceAsyncAndAdapters(unittest.IsolatedAsyncioTestCase):
             resolved_again = await deps.aget_hybrid_search_service(fake_req)  # type: ignore[arg-type]
         self.assertIs(resolved, fake_svc)
         self.assertIs(resolved_again, fake_svc)
+
+
+class TestMinimalEmergencyBaselineSeam(unittest.TestCase):
+    """Offline tests for minimal_baseline_v1 triage mode and FutureSemanticTriageHook seam."""
+
+    def test_default_minimal_baseline_mode_and_non_blocking_levels(self) -> None:
+        cases = [
+            (0, LLMClinicalSignals(complaint_domain="neurology")),
+            (
+                1,
+                LLMClinicalSignals(
+                    complaint_domain="psychiatry",
+                    psych_risk_signals=["severe_depression_hopelessness"],
+                ),
+            ),
+            (
+                2,
+                LLMClinicalSignals(
+                    complaint_domain="psychiatry",
+                    psych_risk_signals=["acute_panic_or_crisis"],
+                ),
+            ),
+            (
+                3,
+                LLMClinicalSignals(
+                    complaint_domain="neurology",
+                    neuro_red_flags=["hemiparesis"],
+                ),
+            ),
+        ]
+        for expected_level, signals in cases:
+            decision = evaluate_triage_level(signals)
+            self.assertEqual(decision.emergency_level, expected_level)
+            self.assertEqual(decision.triage_engine_mode, "minimal_baseline_v1")
+            self.assertIs(decision.needs_future_semantic_review, False)
+            if expected_level == 3:
+                self.assertIsNotNone(decision.emergency_alert)
+                assert decision.emergency_alert is not None
+                self.assertIs(decision.emergency_alert.blocks_user_flow, False)
+
+    def test_noop_semantic_hook_keeps_flag_false(self) -> None:
+        hook = NoOpSemanticTriageHook()
+        l0_signals = LLMClinicalSignals(complaint_domain="psychology")
+        l3_signals = LLMClinicalSignals(
+            complaint_domain="neurology",
+            onset_speed="sudden_thunderclap",
+            neuro_red_flags=["thunderclap_headache"],
+        )
+        d0 = evaluate_triage_level(l0_signals, semantic_hook=hook)
+        d3 = evaluate_triage_level(l3_signals, semantic_hook=hook)
+        self.assertEqual(d0.emergency_level, 0)
+        self.assertEqual(d3.emergency_level, 3)
+        self.assertEqual(d0.triage_engine_mode, "minimal_baseline_v1")
+        self.assertEqual(d3.triage_engine_mode, "minimal_baseline_v1")
+        self.assertIs(d0.needs_future_semantic_review, False)
+        self.assertIs(d3.needs_future_semantic_review, False)
+
+    def test_custom_future_semantic_hook_flags_without_changing_decision(self) -> None:
+        class _AlwaysFlagHook:
+            def should_flag_for_semantic_review(self, signals: LLMClinicalSignals) -> bool:
+                _ = signals
+                return True
+
+        hook = _AlwaysFlagHook()
+        l0_signals = LLMClinicalSignals(complaint_domain="neurology")
+        l3_signals = LLMClinicalSignals(
+            complaint_domain="psychiatry",
+            psych_risk_signals=["active_self_harm_or_overdose"],
+        )
+        d0 = evaluate_triage_level(l0_signals, semantic_hook=hook)
+        d3 = evaluate_triage_level(l3_signals, semantic_hook=hook)
+        self.assertEqual(d0.emergency_level, 0)
+        self.assertIs(d0.online_priority_flipped, False)
+        self.assertIs(d0.needs_future_semantic_review, True)
+        self.assertEqual(d0.triage_engine_mode, "minimal_baseline_v1")
+        self.assertEqual(d3.emergency_level, 3)
+        self.assertIs(d3.online_priority_flipped, True)
+        self.assertIs(d3.needs_future_semantic_review, True)
+        self.assertEqual(d3.triage_engine_mode, "minimal_baseline_v1")
+        self.assertIsNotNone(d3.emergency_alert)
+        assert d3.emergency_alert is not None
+        self.assertIs(d3.emergency_alert.blocks_user_flow, False)
 
 
 if __name__ == "__main__":

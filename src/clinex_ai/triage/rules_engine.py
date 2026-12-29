@@ -2,9 +2,15 @@
 
 All rules are derived from DSM-5-TR, Kaplan & Sadock 9th Ed, and Adams & Victor Neurology
 and carry explicit `rule_status = "pending_clinical_review"`.
+
+Note: This implementation is intentionally frozen as a Minimal V1 Baseline (non-blocking,
+pre-public launch). Deeper emergency triage work is deferred until after the core
+symptom-to-doctor matching engine matures.
 """
 
 from __future__ import annotations
+
+from typing import Protocol
 
 from clinex_ai.schemas.clinical import (
     EmergencyAlertBox,
@@ -44,12 +50,35 @@ _LEVEL_1_PSYCH_FLAGS: frozenset[str] = frozenset({"severe_depression_hopelessnes
 _LEVEL_1_NEURO_FLAGS: frozenset[str] = frozenset({"severe_new_headache_or_vertigo"})
 
 
-def evaluate_triage_level(signals: LLMClinicalSignals) -> TriageDecision:
+class FutureSemanticTriageHook(Protocol):
+    """Extension seam for post-V1 semantic emergency triage (inactive in minimal_baseline_v1)."""
+
+    def should_flag_for_semantic_review(self, signals: LLMClinicalSignals) -> bool: ...
+
+
+class NoOpSemanticTriageHook:
+    """Default offline no-op hook used by minimal_baseline_v1 (zero API calls)."""
+
+    def should_flag_for_semantic_review(self, signals: LLMClinicalSignals) -> bool:
+        _ = signals
+        return False
+
+
+def evaluate_triage_level(
+    signals: LLMClinicalSignals,
+    *,
+    semantic_hook: FutureSemanticTriageHook | None = None,
+) -> TriageDecision:
     """Deterministically assign Emergency Level 0..3 from the 5 objective signals."""
     triggered_rules: list[str] = []
     soft_questions: list[str] = []
     alert_box: EmergencyAlertBox | None = None
     level: EmergencyLevel = 0
+    needs_semantic_review = (
+        semantic_hook.should_flag_for_semantic_review(signals)
+        if semantic_hook is not None
+        else False
+    )
 
     neuro_set = set(signals.neuro_red_flags)
     psych_set = set(signals.psych_risk_signals)
@@ -83,6 +112,8 @@ def evaluate_triage_level(signals: LLMClinicalSignals) -> TriageDecision:
             emergency_alert=alert_box,
             signals=signals,
             rule_status="pending_clinical_review",
+            triage_engine_mode="minimal_baseline_v1",
+            needs_future_semantic_review=needs_semantic_review,
         )
 
     # --- LEVEL 2: Urgent / Immediate Online Doctor Priority Flip ---
@@ -102,6 +133,8 @@ def evaluate_triage_level(signals: LLMClinicalSignals) -> TriageDecision:
             emergency_alert=None,
             signals=signals,
             rule_status="pending_clinical_review",
+            triage_engine_mode="minimal_baseline_v1",
+            needs_future_semantic_review=needs_semantic_review,
         )
 
     # --- LEVEL 1: Soft Screening (Warm, empathetic 1-2 clarifying questions) ---
@@ -141,6 +174,8 @@ def evaluate_triage_level(signals: LLMClinicalSignals) -> TriageDecision:
             emergency_alert=None,
             signals=signals,
             rule_status="pending_clinical_review",
+            triage_engine_mode="minimal_baseline_v1",
+            needs_future_semantic_review=needs_semantic_review,
         )
 
     # --- LEVEL 0: Routine / Chronic (Pure clinical specialty relevance) ---
@@ -156,4 +191,6 @@ def evaluate_triage_level(signals: LLMClinicalSignals) -> TriageDecision:
         emergency_alert=None,
         signals=signals,
         rule_status="pending_clinical_review",
+        triage_engine_mode="minimal_baseline_v1",
+        needs_future_semantic_review=needs_semantic_review,
     )

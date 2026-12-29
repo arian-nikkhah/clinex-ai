@@ -166,6 +166,8 @@ class TriageDecision(BaseSchema):
     emergency_alert: EmergencyAlertBox | None = None
     signals: LLMClinicalSignals
     rule_status: ReviewStatus = "pending_clinical_review"
+    triage_engine_mode: Literal["minimal_baseline_v1"] = "minimal_baseline_v1"
+    needs_future_semantic_review: bool = False
     source_references: list[str] = Field(
         default_factory=lambda: [
             "DSM-5-TR (pending_clinical_review)",
