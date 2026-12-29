@@ -49,7 +49,13 @@ _MED_CONTEXT_CUES: tuple[str, ...] = (
     "میخورم",
     "می‌خوره",
     "میخوره",
+    "می‌خورد",
+    "می‌گیرم",
+    "میگیرم",
+    "استفاده",
     "تجویز",
+    "نسخه",
+    "تجدید",
     "دوز",
     "میلی",
     "mg",
@@ -64,10 +70,18 @@ LOOK_ALIKE_EXCLUSIONS: frozenset[frozenset[str]] = frozenset(
         frozenset({"humira", "humalog"}),
         frozenset({"کلونازپام", "کلوزاپین"}),
         frozenset({"clonazepam", "clozapine"}),
+        frozenset({"کلومیپرامین", "کلونازپام"}),
+        frozenset({"کلومیپرامین", "کلوزاپین"}),
         frozenset({"آلپرازولام", "لورازپام"}),
         frozenset({"فلوکستین", "فلووکسامین"}),
+        frozenset({"دولوکستین", "فلوکستین"}),
+        frozenset({"duloxetine", "fluoxetine"}),
+        frozenset({"ترازودون", "ترامادول"}),
+        frozenset({"trazodone", "tramadol"}),
+        frozenset({"پرانول", "پرازوسین"}),
         frozenset({"سوماتریپتان", "سوماتروپین"}),
         frozenset({"لاموتریژین", "لووتیروکسین"}),
+        frozenset({"مدافینیل", "متیل‌فنیدات"}),
     }
 )
 
@@ -166,7 +180,17 @@ _CORE_NEURO_PSYCH_SEED: tuple[MedicationEntry, ...] = (
         "دپاکین (سدیم والپروات)",
         "Valproic acid",
         "N03AG01",
-        ("دپاکین", "والپروات", "سدیم والپروات", "اورلپت", "depakine", "valproate"),
+        (
+            "دپاکین",
+            "رهاکین",
+            "والپروات",
+            "سدیم والپروات",
+            "والپروات سدیم",
+            "اورلپت",
+            "depakine",
+            "rahakin",
+            "valproate",
+        ),
         "core_neuro_psych+iran_fda",
     ),
     MedicationEntry(
@@ -177,10 +201,115 @@ _CORE_NEURO_PSYCH_SEED: tuple[MedicationEntry, ...] = (
         "core_neuro_psych+iran_fda",
     ),
     MedicationEntry(
+        "ریزاتریپتان",
+        "Rizatriptan",
+        "N02CC04",
+        ("ریزاتریپتان", "rizatriptan"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
         "پروپرانولول",
         "Propranolol",
         "C07AA05",
-        ("پروپرانولول", "ایندرال", "propranolol", "inderal"),
+        ("پروپرانولول", "پرانول", "ایندرال", "propranolol", "inderal"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "ویاس (لیزدگزامفتامین)",
+        "Lisdexamfetamine",
+        "N06BA12",
+        ("ویاس", "ویوانس", "لیزدگزامفتامین", "vyas", "vyvanse", "lisdexamfetamine"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "مدافینیل",
+        "Modafinil",
+        "N06BA07",
+        ("مدافینیل", "مودافینیل", "modafinil", "provigil"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "کلومیپرامین",
+        "Clomipramine",
+        "N06AA04",
+        ("کلومیپرامین", "آنافرانیل", "clomipramine", "anafranil"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "پاروکستین",
+        "Paroxetine",
+        "N06AB05",
+        ("پاروکستین", "پاکسیل", "سروکسات", "paroxetine", "paxil", "seroxat"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "ترازودون",
+        "Trazodone",
+        "N06AX05",
+        ("ترازودون", "trazodone"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "دولوکستین",
+        "Duloxetine",
+        "N06AX21",
+        ("دولوکستین", "دولاکستین", "سیمبالتا", "duloxetine", "cymbalta"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "میرتازاپین",
+        "Mirtazapine",
+        "N06AX11",
+        ("میرتازاپین", "رمرون", "mirtazapine", "remeron"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "بیپریدن",
+        "Biperiden",
+        "N04AA02",
+        ("بیپریدن", "بی پریدن", "آکینتون", "biperiden", "akineton"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "دونپزیل",
+        "Donepezil",
+        "N06DA02",
+        ("دونپزیل", "آریسپت", "donepezil", "aricept"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "ممانتین",
+        "Memantine",
+        "N06DX01",
+        ("ممانتین", "ابیگزا", "memantine", "ebixa"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "آریپیپرازول",
+        "Aripiprazole",
+        "N05AX12",
+        ("آریپیپرازول", "اریپیپرازول", "ابیلیفای", "aripiprazole", "abilify"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "دیازپام",
+        "Diazepam",
+        "N05BA01",
+        ("دیازپام", "والیوم", "diazepam", "valium"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "بتاهیستین",
+        "Betahistine",
+        "N07CA01",
+        ("بتاهیستین", "بتاسرک", "betahistine", "betaserc"),
+        "core_neuro_psych+iran_fda",
+    ),
+    MedicationEntry(
+        "باکلوفن",
+        "Baclofen",
+        "M03BX01",
+        ("باکلوفن", "baclofen"),
         "core_neuro_psych+iran_fda",
     ),
     MedicationEntry(
@@ -494,6 +623,7 @@ class MedicationAwarenessEngine:
         self._phonetic_map: dict[str, list[str]] = {}
         self._fuzzy_keys: list[str] = []
         self._fuzzy_by_prefix: dict[str, list[str]] = {}
+        self._fuzzy_by_prefix_len: dict[tuple[str, int], list[tuple[str, str]]] = {}
         self._load_lexicon(load_native_disk_sources=load_native_disk_sources)
 
     def _load_lexicon(self, *, load_native_disk_sources: bool) -> None:
@@ -545,6 +675,9 @@ class MedicationAwarenessEngine:
             ph_key = fold_persian_phonetic(key).replace(" ", "")
             if ph_key:
                 self._fuzzy_by_prefix.setdefault(ph_key[0], []).append(key)
+                self._fuzzy_by_prefix_len.setdefault((ph_key[0], len(ph_key)), []).append(
+                    (key, ph_key)
+                )
 
     @property
     def vocabulary_size(self) -> int:
@@ -555,15 +688,21 @@ class MedicationAwarenessEngine:
         cleaned = clean_text(token).lower()
         if cleaned in self._exact_map:
             return True
-        if len(cleaned) >= 5:
+        if len(cleaned) >= 5 and cleaned not in _NON_DRUG_STOPWORDS:
             ph = fold_persian_phonetic(cleaned).replace(" ", "")
             if not ph:
                 return False
-            for key in self._fuzzy_by_prefix.get(ph[0], ()):
-                if abs(len(key) - len(cleaned)) <= 2 and (
-                    weighted_persian_edit_distance(cleaned, key) <= 1.2
-                ):
-                    return True
+            first_ch = ph[0]
+            ph_len = len(ph)
+            for delta in (-2, -1, 0, 1, 2):
+                for key, ph_key in self._fuzzy_by_prefix_len.get((first_ch, ph_len + delta), ()):
+                    if ph == ph_key:
+                        return True
+                    # Quick cheap length/Damerau-Levenshtein check before weighted call
+                    if abs(len(key) - len(cleaned)) <= 2 and (
+                        weighted_persian_edit_distance(cleaned, key) <= 1.2
+                    ):
+                        return True
         return False
 
     def _extract_local_dose_duration(
@@ -725,3 +864,77 @@ class MedicationAwarenessEngine:
             has_ambiguous_medication=has_ambiguous,
             auto_modified_count=0,
         )
+
+
+def _atc_to_specialty_weights(atc_code: str) -> dict[str, float]:
+    """Map a normalized uppercase WHO ATC code to clinical specialty affinity weights."""
+    atc = atc_code.strip().upper()
+    if not atc:
+        return {}
+    if atc.startswith("N06BA"):
+        return {"psychiatry": 0.88, "neurology": 0.55}
+    if atc.startswith("N06DA") or atc.startswith("N06DX01"):
+        return {"neurology": 0.90, "psychiatry": 0.65}
+    if atc.startswith("N06AX21"):
+        return {"psychiatry": 0.82, "neurology": 0.58}
+    if atc.startswith("N06AA09"):
+        return {"neurology": 0.72, "psychiatry": 0.72}
+    if atc.startswith("N06AA04"):
+        return {"psychiatry": 0.92, "psychology": 0.35}
+    if atc.startswith("N06"):
+        return {"psychiatry": 0.90, "psychology": 0.35}
+    if atc.startswith("N05CH01"):
+        return {"psychiatry": 0.65, "neurology": 0.55}
+    if atc.startswith("N05"):
+        return {"psychiatry": 0.92, "neurology": 0.25}
+    if atc.startswith("N03AE01"):
+        return {"neurology": 0.75, "psychiatry": 0.75}
+    if atc.startswith("N03AG01"):
+        return {"neurology": 0.82, "psychiatry": 0.75}
+    if atc.startswith("N03AX09"):
+        return {"neurology": 0.82, "psychiatry": 0.72}
+    if atc.startswith("N03AX11"):
+        return {"neurology": 0.90, "psychiatry": 0.30}
+    if atc.startswith("N03"):
+        return {"neurology": 0.92, "psychiatry": 0.25}
+    if atc.startswith("N04AA02"):
+        return {"neurology": 0.78, "psychiatry": 0.58}
+    if atc.startswith("N04"):
+        return {"neurology": 0.95}
+    if atc.startswith("N02CC"):
+        return {"neurology": 0.95}
+    if atc.startswith("N02BF"):
+        return {"neurology": 0.85, "psychiatry": 0.50}
+    if atc.startswith("N07CA01"):
+        return {"neurology": 0.85}
+    if atc.startswith("M03BX01"):
+        return {"neurology": 0.80}
+    if atc.startswith("C07AA05"):
+        return {"psychiatry": 0.50, "neurology": 0.50}
+    if atc.startswith("N02"):
+        return {"neurology": 0.45}
+    return {}
+
+
+def infer_medication_specialty_clues(
+    med_result: MedicationCheckResult,
+) -> dict[str, float]:
+    """Infer dynamic specialty affinity clues in [0.0, 1.0] from detected medications.
+
+    Uses WHO ATC prefixes and combines multiple mentions with ``max`` per specialty,
+    weighted by mention confidence (exact=1.0, fuzzy<1.0). Never raises when
+    ``atc_code`` is ``None`` or unrecognized.
+    """
+    clues: dict[str, float] = {}
+    for mention in med_result.mentions:
+        if not mention.atc_code:
+            continue
+        weights = _atc_to_specialty_weights(mention.atc_code)
+        if not weights:
+            continue
+        conf = max(0.0, min(1.0, float(mention.confidence)))
+        for specialty_slug, base_weight in weights.items():
+            score = round(max(0.0, min(1.0, base_weight * conf)), 4)
+            if score > clues.get(specialty_slug, 0.0):
+                clues[specialty_slug] = score
+    return clues

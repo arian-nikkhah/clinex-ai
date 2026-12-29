@@ -1,9 +1,11 @@
-"""Curated Neuro-Psych clinical bridge cards and graph-ready SQL seeder (Phase 2.5)."""
+"""Curated Neuro-Psych clinical bridge cards, CPU matcher & graph-ready SQL seeder."""
 
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy import select
@@ -11,9 +13,116 @@ from sqlalchemy.orm import Session
 
 from clinex_ai.core.config import resolve_data_dir
 from clinex_ai.db.models import ClinicalEdge, ClinicalNode
+from clinex_ai.nlp.phonetic import (
+    extract_phonetic_ngrams,
+    fold_persian_phonetic,
+    normalize_colloquial_persian,
+    tokenize_clinical_text,
+)
 from clinex_ai.schemas.clinical import ClinicalBridgeCard
+from clinex_ai.schemas.common import clean_text
 
 _DEFAULT_BRIDGES_PATH = resolve_data_dir() / "clinical_bridges.json"
+
+# High-frequency filler/modifier words ignored during local bridge scoring (phonetically folded)
+_BRIDGE_EXTRA_STOPWORDS: frozenset[str] = frozenset(
+    fold_persian_phonetic(word).replace(" ", "")
+    for word in (
+        "شدید",
+        "شدیدی",
+        "مداوم",
+        "مکرر",
+        "مزمن",
+        "حاد",
+        "ناگهانی",
+        "کم",
+        "کمی",
+        "همش",
+        "همیشه",
+        "اصلا",
+        "الان",
+        "دیروز",
+        "امروز",
+        "چند",
+        "وقت",
+        "دارو",
+        "قرص",
+        "کپسول",
+        "شربت",
+        "آمپول",
+        "مصرف",
+        "دکتر",
+        "پزشک",
+        "سلام",
+        "ممنون",
+        "لطفا",
+        "میشود",
+        "نمیشود",
+        "نمیشه",
+        "ندارد",
+        "نداره",
+        "ندارم",
+        "می‌شود",
+        "نمی‌شود",
+        "می‌کند",
+        "نمی‌کند",
+        "می‌کنم",
+        "نمی‌کنم",
+        "می‌شوم",
+        "نمی‌شوم",
+        "می‌خواهم",
+        "نمی‌خواهم",
+        "می‌توانم",
+        "نمی‌توانم",
+        "می‌خورم",
+        "می‌آید",
+        "نمی‌آید",
+        "می‌دهد",
+        "نمی‌دهد",
+        "می‌برد",
+        "نمی‌برد",
+        "می‌روم",
+        "می‌رود",
+        "شود",
+        "شوم",
+        "شوند",
+        "شویم",
+        "کنم",
+        "کند",
+        "کنه",
+        "کنند",
+        "کنیم",
+        "خواهم",
+        "خواهد",
+        "خواهیم",
+        "توانم",
+        "تواند",
+        "توانیم",
+        "خورم",
+        "خورد",
+        "برم",
+        "برود",
+        "پیش",
+        "نمی",
+        "دیگر",
+        "این‌ها",
+        "آن‌ها",
+        "بدنم",
+        "خودم",
+        "خیلی",
+        "بسیار",
+        "احساس",
+        "حس",
+        "دچار",
+        "اختلال",
+        "بیماری",
+        "سابقه",
+        "درمان",
+        "موضوع",
+        "مشکل",
+        "مشکلات",
+    )
+)
 
 DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
     {
@@ -29,6 +138,11 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "کارهایم را نصفه رها می‌کنم",
             "بی‌قراری و تکانشگری",
             "بیش‌فعالی کودک و بزرگسال",
+            "مغزم شلوغه و تمرکز ندارم",
+            "وسط حرف دیگران میپرم",
+            "یک کار را شروع میکنم ول میکنم",
+            "فراموشکاری روزمره و کلید گم کردن",
+            "بیش‌فعالی و تمرکز پایین",
         ],
         "neurobiology_mechanisms": [
             "dopaminergic pathway dysfunction",
@@ -55,6 +169,11 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "میگرن مزمن تکراری",
             "سردرد ناگهانی انفجاری رعدآسا",
             "سرگیجه همراه با سردرد",
+            "شقیقم نبض میزنه",
+            "سرم میخواد بترکه",
+            "با نور و سر و صدا سردردم بدتر میشه",
+            "سردرد بالای چشم و پیشانی",
+            "میگرن عصبی",
         ],
         "neurobiology_mechanisms": [
             "trigeminovascular pathway",
@@ -80,6 +199,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "بیهوشی لحظه‌ای و خیره‌شدن",
             "صرع مقاوم به درمان",
             "نوار مغز EEG",
+            "یک لحظه تو خودم میرم و نمیفهمم",
+            "بدنم یهو میلرزه و از حال میرم",
+            "سابقه تشنج و مصرف داروی صرع",
+            "غش کردن و کف کردن دهان",
         ],
         "neurobiology_mechanisms": [
             "cortical hyperexcitability",
@@ -105,6 +228,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "دوبینی و اختلال تعادل",
             "ام‌اس و پلاک مغزی در ام‌آر‌آی",
             "ضعف پیش‌رونده اندام‌ها",
+            "دست و پام خواب میره و گزگز میکنه",
+            "یک چشمم تار شده",
+            "راه رفتنم ناپایداره و تلو تلو میخورم",
+            "بی‌حسی و سوزن سوزن شدن پاها",
         ],
         "neurobiology_mechanisms": [
             "autoimmune CNS demyelination",
@@ -129,6 +256,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "کندی حرکت و سفتی عضلات",
             "پارکینسون و اختلال راه رفتن",
             "تیک حرکتی و دیستونی",
+            "دستم موقع کار یا استراحت میلرزه",
+            "نوشتنم ریز شده و حرکاتم کند شده",
+            "بدنم سفت و خشک شده",
+            "پرش غیرارادی چشم و صورت",
         ],
         "neurobiology_mechanisms": [
             "nigrostriatal dopaminergic degeneration",
@@ -153,6 +284,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "کج شدن ناگهانی صورت و دهان",
             "سنگین شدن زبان و اختلال تکلم ناگهانی",
             "بی‌حسی یک‌طرفه ناگهانی دست و پا",
+            "دهنم کج شده و حرفم نمیاد",
+            "یه طرف بدنم حس نداره",
         ],
         "neurobiology_mechanisms": [
             "acute cerebral ischemia",
@@ -176,6 +309,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "سوزش و گزگز کف پا و دست",
             "نوار عصب و عضله EMG",
             "میوپاتی و ALS و میاستنی گراویس",
+            "کف پام میسوزه و مور مور میشه",
+            "دستام جون نداره و وسایل از دستم میفته",
+            "ضعف پا و بالا رفتن سخت از پله",
+            "گرفتگی و پرش عضلات",
         ],
         "neurobiology_mechanisms": [
             "motor neuron degeneration",
@@ -198,6 +335,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "احساس چرخش اتاق و سرگیجه شدید",
             "عدم تعادل هنگام راه رفتن",
             "سیاهی رفتن چشم و سرگیجه ناگهانی",
+            "دور سرم میچرخه",
+            "وقتی از جا بلند میشم چشمام سیاهی میره",
+            "انگار زمین زیر پام تکون میخوره",
+            "گیجی و سبکی سر",
         ],
         "neurobiology_mechanisms": [
             "vestibular pathway dysfunction",
@@ -221,6 +362,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "بیدار شدن مکرر وسط شب با استرس",
             "کابوس شبانه و خستگی روزانه",
             "آپنه خواب و سندرم پای بی‌قرار",
+            "بی‌خوابی و کم‌خوابی شبانه",
+            "تا صبح بیدارم و خوابم نمیبره",
+            "خوابم سبکه و همش بیدار میشم",
+            "روزا همش خواب‌آلودم و کسل",
         ],
         "neurobiology_mechanisms": [
             "hyperarousal HPA axis",
@@ -246,6 +391,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "گریه مداوم و درد روحی شدید",
             "افکار خودکشی و تمام کردن زندگی",
             "مصرف عمدی قرص برای آسیب به خود",
+            "حوصله هیچکس و هیچکاری رو ندارم",
+            "از هیچچی لذت نمیبرم و همش غمگینم",
+            "بی‌حالی و خستگی روحی شدید",
+            "احساس بی‌ارزشی و گوشه‌گیری",
         ],
         "neurobiology_mechanisms": [
             "serotonergic and noradrenergic dysregulation",
@@ -272,6 +421,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "نوسانات شدید خلق بین افسردگی و انرژی بیش‌ازحد",
             "بی‌خوابی چندروزه همراه با پرحرفی و خرج کردن بی‌رویه",
             "اختلال دوقطبی و شیدایی",
+            "یه مدت خیلی سرحالم و پرانرژی، یه مدت خیلی افتاده",
+            "خلقم مدام بالا و پایین میشه",
+            "چند شب نمیخوابم ولی خسته نمیشم",
+            "فاز شیدایی و افسردگی",
         ],
         "neurobiology_mechanisms": [
             "catecholamine mood cycling",
@@ -295,6 +448,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "تنگی نفس عصبی و ترس از مرگ ناگهانی",
             "اضطراب شدید و دلشوره مداوم",
             "استرس و نگرانی همیشگی",
+            "یهو قلبم تند میزنه و حس میکنم الان خفه میشم",
+            "استرس و دلشوره همش همراه منه",
+            "ترس از جمع و اضطراب اجتماعی",
+            "فشار عصبی و بی‌قراری بدنی",
         ],
         "neurobiology_mechanisms": [
             "amygdala hyperreactivity",
@@ -317,6 +474,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "وسواس فکری شدید و افکار مزاحم تکراری",
             "شستشوی مداوم دست و چک کردن چندباره قفل و گاز",
             "وسواس نجاست و پاکی",
+            "یک فکر بد همش تو ذهنم میچرخه",
+            "چند بار در و گاز رو چک میکنم",
+            "وسواس شستن و تمیزی شدید",
+            "شک و تردید مدام تو کارهای روزانه",
         ],
         "neurobiology_mechanisms": [
             "cortico-striato-thalamo-cortical (CSTC) loop",
@@ -338,6 +499,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "یادآوری مکرر خاطرات تلخ و حادثه",
             "کابوس و گوش‌به‌زنگی شدید پس از تصادف یا سوگ",
             "تروما و شوک روحی",
+            "صحنه حادثه هنوز جلو چشممه",
+            "با کوچکترین صدا از جا میپرم",
+            "بعد از اون اتفاق دیگه مثل قبل نشدم",
+            "فلاش‌بک و اضطراب بعد از سوگ",
         ],
         "neurobiology_mechanisms": [
             "amygdala-hippocampal fear conditioning",
@@ -359,6 +524,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "شنیدن صداهایی که دیگران نمی‌شنوند",
             "بدبینی شدید و احساس تحت تعقیب بودن",
             "توهم و هذیان و اسکیزوفرنی",
+            "فکر میکنم بقیه ذهنمو میخونن",
+            "دچار توهم دیداری یا شنیداری شدم",
+            "حس میکنم بقیه علیه من نقشه میکشن",
+            "قطع ارتباط با واقعیت",
         ],
         "neurobiology_mechanisms": [
             "mesolimbic dopaminergic hyperactivity",
@@ -382,6 +551,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "اختلال یادگیری و تاخیر گفتار کودک",
             "پرخاشگری و لجبازی نوجوان",
             "طیف اوتیسم و ارتباط اجتماعی کودک",
+            "بچم یک جا بند نمیشه و سر کلاس تمرکز نداره",
+            "پسرم تو خوندن و نوشتن مشکل داره",
+            "دخترم با بقیه بچه‌ها بازی نمیکنه",
+            "رفتار پرخاشگرانه و لجبازی تو مدرسه",
         ],
         "neurobiology_mechanisms": [
             "neurodevelopmental synaptic pruning",
@@ -403,6 +576,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "فراموشی شدید و گم کردن وسایل و مسیرها",
             "آلزایمر و افت حافظه سالمندان",
             "اختلال شناختی و گیجی",
+            "مادرم یا پدرم حرف‌هاشو تکرار میکنه",
+            "اسم آدم‌ها و آدرس رو یادم میره",
+            "حواس‌پرتی و افت حافظه کوتاه‌مدت",
+            "گیج شدن تو خونه و اشتباه گرفتن زمان",
         ],
         "neurobiology_mechanisms": [
             "cholinergic deficit",
@@ -426,6 +603,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "مشکلات ارتباطی و مشاوره ازدواج و خانواده",
             "عدم اعتمادبه‌نفس و مدیریت خشم",
             "روان‌درمانی فردی و طرحواره‌درمانی",
+            "از کارم خسته و بی‌انگیزه شدم",
+            "همش با همسرم بحث و اختلاف داریم",
+            "نمیتونم عصبانیتم رو کنترل کنم",
+            "میخوام برای خودشناسی و حال بهتر مشاوره برم",
         ],
         "neurobiology_mechanisms": ["chronic stress adaptation"],
         "specialty_routing_weights": {"psychology": 0.98, "psychiatry": 0.45, "neurology": 0.05},
@@ -468,6 +649,257 @@ def build_bridge_passage(card: ClinicalBridgeCard) -> str:
     if card.icd11_code:
         parts.append(f"ICD-11: {card.icd11_code}")
     return " | ".join(parts)
+
+
+@dataclass(frozen=True, slots=True)
+class BridgeMatchResult:
+    """Output of CPU-local clinical bridge matching for a patient query."""
+
+    matched_cards: tuple[ClinicalBridgeCard, ...] = ()
+    expansion_terms: tuple[str, ...] = ()
+    specialty_prior_scores: dict[str, float] = field(default_factory=dict)
+    top_score: float = 0.0
+    specialty_margin: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _IndexedBridgeCard:
+    """Immutable precomputed token, bigram, phrase & char-ngram index for a bridge card."""
+
+    card: ClinicalBridgeCard
+    primary_tokens: frozenset[str]
+    mechanism_tokens: frozenset[str]
+    phrases: tuple[str, ...]
+    bigrams: frozenset[str]
+    char_3grams: frozenset[str]
+
+
+def _bridge_tokens(norm_text: str) -> list[str]:
+    """Tokenize preserving ZWNJ clinical compounds (e.g., بی‌خوابی) while folding homophones."""
+    tokens: list[str] = []
+    for raw_tok in tokenize_clinical_text(norm_text, drop_stopwords=True):
+        # Skip inflected mi-/nemi- verbs early before folding
+        if raw_tok.startswith(("می\u200c", "نمی\u200c")):
+            continue
+        folded_tok = fold_persian_phonetic(raw_tok).replace(" ", "")
+        if len(folded_tok) <= 1 or folded_tok in _BRIDGE_EXTRA_STOPWORDS:
+            continue
+        tokens.append(folded_tok)
+    return tokens
+
+
+class LocalClinicalBridgeMatcher:
+    """Fast, thread-safe CPU matcher (<5ms/query) over curated ClinicalBridgeCard records."""
+
+    def __init__(
+        self,
+        cards: Sequence[ClinicalBridgeCard] | None = None,
+        *,
+        bridges_path: Path | None = None,
+    ) -> None:
+        loaded = (
+            tuple(cards)
+            if cards is not None
+            else tuple(load_clinical_bridges(path=bridges_path))
+        )
+        self._cards: tuple[ClinicalBridgeCard, ...] = loaded
+
+        indexed_list: list[_IndexedBridgeCard] = []
+        df_counts: dict[str, int] = {}
+
+        for card in loaded:
+            primary_toks: set[str] = set()
+            mech_toks: set[str] = set()
+            phrases: list[str] = []
+            bigrams: set[str] = set()
+            ngrams: set[str] = set()
+
+            for raw_phrase in (*card.lay_expressions_fa, card.concept_fa, card.concept_en):
+                norm_p = normalize_colloquial_persian(clean_text(raw_phrase))
+                if not norm_p:
+                    continue
+                p_toks = _bridge_tokens(norm_p)
+                primary_toks.update(p_toks)
+                if len(p_toks) >= 2:
+                    phrases.append(" ".join(p_toks))
+                    for idx in range(len(p_toks) - 1):
+                        bigrams.add(f"{p_toks[idx]} {p_toks[idx + 1]}")
+                if p_toks:
+                    ngrams.update(
+                        extract_phonetic_ngrams(" ".join(p_toks), n_values=(3,))
+                    )
+
+            for raw_mech in card.neurobiology_mechanisms:
+                norm_m = normalize_colloquial_persian(clean_text(raw_mech))
+                if not norm_m:
+                    continue
+                m_toks = _bridge_tokens(norm_m)
+                mech_toks.update(m_toks)
+                if len(m_toks) >= 2:
+                    phrases.append(" ".join(m_toks))
+                    for idx in range(len(m_toks) - 1):
+                        bigrams.add(f"{m_toks[idx]} {m_toks[idx + 1]}")
+
+            all_card_toks = primary_toks | mech_toks
+            for tok in all_card_toks:
+                df_counts[tok] = df_counts.get(tok, 0) + 1
+
+            indexed_list.append(
+                _IndexedBridgeCard(
+                    card=card,
+                    primary_tokens=frozenset(primary_toks),
+                    mechanism_tokens=frozenset(mech_toks - primary_toks),
+                    phrases=tuple(dict.fromkeys(phrases)),
+                    bigrams=frozenset(bigrams),
+                    char_3grams=frozenset(ngrams),
+                )
+            )
+
+        n_docs = max(len(indexed_list), 1)
+        self._indexed: tuple[_IndexedBridgeCard, ...] = tuple(indexed_list)
+        self._idf: dict[str, float] = {
+            tok: math.log((n_docs + 1.0) / (df + 1.0)) + 1.0
+            for tok, df in df_counts.items()
+        }
+        self._oov_idf: float = 1.35
+
+    @property
+    def cards(self) -> tuple[ClinicalBridgeCard, ...]:
+        """Return the immutable tuple of loaded ClinicalBridgeCard records."""
+        return self._cards
+
+    def match(
+        self,
+        query: str,
+        *,
+        max_cards: int = 3,
+        max_expansion_terms: int = 12,
+        min_score: float = 0.18,
+    ) -> BridgeMatchResult:
+        """Match a normalized or colloquial Persian/English query against bridge cards.
+
+        Thread-safe and CPU-only (<5ms/query). Handles empty or very short queries
+        gracefully by returning an empty ``BridgeMatchResult``.
+        """
+        if not query or not query.strip() or max_cards <= 0 or not self._indexed:
+            return BridgeMatchResult()
+
+        norm_q = normalize_colloquial_persian(clean_text(query))
+        if len(norm_q) < 2:
+            return BridgeMatchResult()
+
+        q_toks_list = _bridge_tokens(norm_q)
+        if not q_toks_list:
+            return BridgeMatchResult()
+
+        q_toks = set(q_toks_list)
+        q_joined = " ".join(q_toks_list)
+        q_joined_padded = f" {q_joined} "
+        q_bigrams = {
+            f"{q_toks_list[idx]} {q_toks_list[idx + 1]}"
+            for idx in range(len(q_toks_list) - 1)
+        }
+        q_ngrams = set(extract_phonetic_ngrams(q_joined, n_values=(3,)))
+        total_q_idf = sum(self._idf.get(tok, self._oov_idf) for tok in q_toks)
+        if total_q_idf <= 0.0:
+            return BridgeMatchResult()
+
+        scored: list[tuple[float, ClinicalBridgeCard]] = []
+        for entry in self._indexed:
+            matched_idf = 0.0
+            for tok in q_toks:
+                if tok in entry.primary_tokens:
+                    matched_idf += self._idf.get(tok, self._oov_idf)
+                elif tok in entry.mechanism_tokens:
+                    matched_idf += 0.85 * self._idf.get(tok, self._oov_idf)
+
+            token_recall = matched_idf / total_q_idf
+
+            phrase_bonus = 0.0
+            if len(q_toks_list) >= 2:
+                for phrase in entry.phrases:
+                    if f" {phrase} " in q_joined_padded:
+                        phrase_bonus = 0.40
+                        break
+                bigram_hits = len(q_bigrams & entry.bigrams)
+                if bigram_hits > 0:
+                    phrase_bonus = max(phrase_bonus, min(0.32, 0.18 * bigram_hits))
+
+            ngram_score = 0.0
+            if q_ngrams and entry.char_3grams:
+                overlap = len(q_ngrams & entry.char_3grams)
+                if overlap >= 2:
+                    raw_ng = overlap / len(q_ngrams)
+                    if token_recall > 0.0 or phrase_bonus > 0.0 or raw_ng >= 0.42:
+                        ngram_score = raw_ng
+
+            combined = min(1.0, 0.55 * token_recall + 0.25 * ngram_score + phrase_bonus)
+            if combined >= min_score:
+                scored.append((round(combined, 4), entry.card))
+
+        if not scored:
+            return BridgeMatchResult()
+
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        top_scored = scored[:max_cards]
+        top_score = round(top_scored[0][0], 4)
+
+        weighted_specs: dict[str, float] = {}
+        total_card_score = 0.0
+        for sc, card in top_scored:
+            total_card_score += sc
+            for slug, route_weight in card.specialty_routing_weights.items():
+                weighted_specs[slug] = weighted_specs.get(slug, 0.0) + (
+                    sc * max(0.0, float(route_weight))
+                )
+
+        specialty_prior_scores: dict[str, float] = {}
+        if total_card_score > 0.0 and weighted_specs:
+            specialty_prior_scores = {
+                slug: round(max(0.0, min(1.0, val / total_card_score)), 4)
+                for slug, val in sorted(
+                    weighted_specs.items(), key=lambda kv: kv[1], reverse=True
+                )
+            }
+
+        spec_vals = list(specialty_prior_scores.values())
+        specialty_margin = (
+            round(spec_vals[0] - spec_vals[1], 4)
+            if len(spec_vals) >= 2 and spec_vals[1] > 0.0
+            else None
+        )
+
+        expansion_terms: list[str] = []
+        seen_terms: set[str] = set()
+        if max_expansion_terms > 0:
+            for _, card in top_scored:
+                candidates = (
+                    card.concept_fa,
+                    card.concept_en,
+                    *card.neurobiology_mechanisms[:2],
+                    *card.lay_expressions_fa[:2],
+                )
+                for term in candidates:
+                    cleaned_term = clean_text(term)
+                    if not cleaned_term:
+                        continue
+                    key = cleaned_term.lower()
+                    if key in seen_terms:
+                        continue
+                    seen_terms.add(key)
+                    expansion_terms.append(cleaned_term)
+                    if len(expansion_terms) >= max_expansion_terms:
+                        break
+                if len(expansion_terms) >= max_expansion_terms:
+                    break
+
+        return BridgeMatchResult(
+            matched_cards=tuple(card for _, card in top_scored),
+            expansion_terms=tuple(expansion_terms),
+            specialty_prior_scores=specialty_prior_scores,
+            top_score=top_score,
+            specialty_margin=specialty_margin,
+        )
 
 
 def seed_clinical_graph_to_sql(
