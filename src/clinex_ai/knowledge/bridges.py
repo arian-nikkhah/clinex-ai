@@ -417,6 +417,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "روزا همش خواب‌آلودم و کسل",
             "خوابم قطع و وصل میشه",
             "تو رختخواب بیدار میمونم",
+            "بی‌خوابی شدید همراه با استرس و کلافگی",
+            "بی‌خوابی و اعصاب خردی از استرس کار",
         ],
         "neurobiology_mechanisms": [
             "hyperarousal HPA axis",
@@ -451,6 +453,9 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "افسردگی پس از زایمان",
             "بعد از زایمان حالم گرفته",
             "بی‌لذتی و بی‌حوصلگی",
+            "افسردگی و کم‌خوابی مداوم",
+            "فکر و خیال منفی مداوم",
+            "کم‌حوصلگی و بی‌لذتی روزانه",
         ],
         "neurobiology_mechanisms": [
             "serotonergic and noradrenergic dysregulation",
@@ -511,6 +516,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "فشار عصبی و بی‌قراری بدنی",
             "نفس تنگی میگیرم و دلشوره دارم",
             "اضطراب اجتماعی و ترس از قضاوت",
+            "اضطراب اجتماعی و تپش قلب در جمع",
+            "عرق سرد و سرخ شدن صورت در جمع",
+            "تپش قلب و لرزش با آزمایش سالم",
+            "ترس ناگهانی از سکته در حمله پانیک",
         ],
         "neurobiology_mechanisms": [
             "amygdala hyperreactivity",

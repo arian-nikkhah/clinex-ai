@@ -343,7 +343,7 @@ class GeneralSpellShield:
 
             # Hard lock 2: preserve natural Persian possessive suffixes on valid vocab nouns
             if (
-                len(word) >= 5
+                len(word) >= 4
                 and word[-1] in {"م", "ت", "ش"}
                 and word[:-1] in self._vocab_set
             ):

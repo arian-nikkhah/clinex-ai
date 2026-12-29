@@ -67,6 +67,11 @@ class TestColloquialPersianNormalization(unittest.TestCase):
         self.assertIn("کاری", res_postpartum.corrected_text)
         self.assertNotIn("تاری", res_postpartum.corrected_text)
 
+        # Possessive short clinical nouns (e.g. 'my heart') must stay intact
+        res_poss = self.spell_shield.normalize_query("تو جمع قلبم تند میزنه و آزمایش قلبم سالمه")
+        self.assertIn("قلبم", res_poss.corrected_text)
+        self.assertNotIn("قلب ", res_poss.corrected_text)
+
     def test_zero_drug_auto_mutation_and_latin_acronym_protection(self) -> None:
         for entry in _CORE_NEURO_PSYCH_SEED:
             for alias in entry.aliases:
@@ -333,6 +338,31 @@ class TestLocalClinicalBridgeMatcherAndSync(unittest.TestCase):
         # Compound phrase 'emotional pain' still matches major_depression_suicide
         emot_res = self.matcher.match("درد روحی شدید دارم")
         self.assertEqual(emot_res.matched_cards[0].bridge_id, "icd11_6A70_major_depression_suicide")
+
+    def test_sprint3_psychiatric_and_sleep_colloquial_bridge_calibration(self) -> None:
+        cases = (
+            (
+                "تو جمع قلبم تند میزنه و عرق سرد میکنم و صورتم سرخ میشه",
+                "icd11_6B01_panic_anxiety",
+            ),
+            (
+                "تپش قلب و لرزش دارم ولی آزمایش قلبم سالم بوده، نکنه سکته کنم",
+                "icd11_6B01_panic_anxiety",
+            ),
+            (
+                "افسردگی و کم‌خوابی امانمو بریده، همش فکروخیال منفی می‌آید سراغم",
+                "icd11_6A70_major_depression_suicide",
+            ),
+            (
+                "از استرس کار بی‌خوابی شدید و کلافگی دارم و اعصابم خرده",
+                "icd11_7A00_sleep_insomnia",
+            ),
+        )
+        for query, expected_id in cases:
+            res = self.matcher.match(query)
+            self.assertGreater(len(res.matched_cards), 0, f"No bridge match for {query!r}")
+            self.assertEqual(res.matched_cards[0].bridge_id, expected_id)
+            self.assertGreaterEqual(res.top_score, 0.35, f"Low score for {query!r}: {res}")
 
     def test_dynamic_specialty_slug_aggregation(self) -> None:
         custom_card = ClinicalBridgeCard(
