@@ -17,11 +17,9 @@ from qdrant_client import QdrantClient, models
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 
-from clinex_ai.core.config import Settings, resolve_project_root
+from clinex_ai.core.config import Settings, resolve_data_dir
 from clinex_ai.db.models import ClinicalEdge, ClinicalNode, Doctor, Specialty
 from clinex_ai.db.session import create_db_engine, get_session_factory
-
-_PROJECT_ROOT = resolve_project_root()
 
 
 def _reset_pg_sequence(engine: Engine, table_name: str, pk_col: str = "id") -> None:
@@ -286,11 +284,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--sqlite-path",
-        default=str(_PROJECT_ROOT / "data" / "processed" / "clinex_ai.db"),
+        default=str(resolve_data_dir() / "processed" / "clinex_ai.db"),
     )
     parser.add_argument(
         "--qdrant-local-path",
-        default=str(_PROJECT_ROOT / "data" / "processed" / "qdrant_db"),
+        default=str(resolve_data_dir() / "processed" / "qdrant_db"),
     )
     parser.add_argument("--target-db-url", default=None)
     parser.add_argument("--target-qdrant-url", default="http://localhost:6333")

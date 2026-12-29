@@ -22,9 +22,7 @@ def resolve_project_root() -> Path:
     for candidate in here.parents:
         if (candidate / "pyproject.toml").is_file() or (candidate / ".git").exists():
             return candidate
-    if (Path.cwd() / "data").is_dir():
-        return Path.cwd().resolve()
-    return here.parents[3]
+    return Path.cwd().resolve()
 
 
 def resolve_data_dir() -> Path:

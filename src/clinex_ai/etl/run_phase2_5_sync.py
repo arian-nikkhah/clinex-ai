@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 
-from clinex_ai.core.config import Settings, resolve_project_root
+from clinex_ai.core.config import Settings, resolve_data_dir
 from clinex_ai.db import (
     create_db_engine,
     get_session_factory,
@@ -21,8 +21,6 @@ from clinex_ai.nlp.medication_engine import MedicationAwarenessEngine
 from clinex_ai.providers.gapgpt import GapGPTEmbeddingProvider, GapGPTLLMProvider
 from clinex_ai.search.indexer import sync_clinical_bridges_to_qdrant, sync_doctors_hybrid_v2
 from clinex_ai.search.vector_store import QdrantVectorStore
-
-_PROJECT_ROOT = resolve_project_root()
 
 
 def main() -> int:
@@ -60,7 +58,7 @@ def main() -> int:
         base_url=settings.gapgpt_base_url,
         default_timeout_seconds=30.0,
     )
-    cache_path = _PROJECT_ROOT / "data" / "processed" / "doctors_enriched.json"
+    cache_path = resolve_data_dir() / "processed" / "doctors_enriched.json"
     print(
         f"[ENRICH] Starting offline enrichment of 291 doctors with {settings.llm_offline_model}...",
         flush=True,
