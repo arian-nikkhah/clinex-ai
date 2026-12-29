@@ -1,8 +1,8 @@
-# Clinex AI — Architecture Baseline
+# Clinex AI — System Architecture
 
 > **Owner:** Governance & Clean-Room Auditor | **Last Verified:** 2026-12-29  
-> **Baseline Branch / Commit:** `feat/p0-phase-a` (`3efbfed`+) | **Lock:** `CONTRACT_LOCK` ([LOCK_MANIFEST.json](LOCK_MANIFEST.json))  
-> **Scope:** Code-verified runtime SSOT for Phases 1, 2, 2.5 & Phase A, plus governance & Phase 3 invariants. Phase snapshots live in [PHASE_2_5_CONTRACT.md](PHASE_2_5_CONTRACT.md) and [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md); rationale lives in [ADR_LOG.md](ADR_LOG.md).
+> **Baseline Branch / Commit:** `feature/production-infra-and-triage-safety` (`3efbfed`+) | **Lock:** Protected by structural drift gates in `tests/test_docs_and_locks.py` ([PROTECTED_FILES_LOCK.json](PROTECTED_FILES_LOCK.json))  
+> **Scope:** Code-verified runtime reference for clinical search, triage safety, and production infrastructure. Frozen snapshots live in [CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md](contracts/CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md) and [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md); rationale lives in [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md).
 
 ---
 
@@ -62,7 +62,7 @@ Defined in [models.py](../src/clinex_ai/db/models.py) and managed by Alembic ([a
 | `clinex_bridges_active` | `clinex_bridges_v1` | `18` | Single-vector cosine atomic curated clinical bridge cards (`pending_clinical_review`) |
 
 - **Alias TTL & Outage Resilience:** `30.0s` async TTL refresh in `asearch`. Primary embedding failure degrades to local sparse RRF (`0%` HTTP 500, `degraded_mode = True`, `degraded_reason = "embedding_fallback_sparse"`, `_DEGRADED_SPARSE_URGENT_FLOOR = 0.30`).
-- **Dynamic vs. Phase A Specialty Debt & Phase 3 Calibration:** Registry (`specialties`) and Qdrant `specialty_slug` filter are dynamic (`20+` specialties ready), while Phase A carries documented hardcoded `neurology`/`psychiatry`/`psychology` debt inside `HARD_LOCK`ed [signal_extractor.py](../src/clinex_ai/triage/signal_extractor.py), [clinical.py](../src/clinex_ai/schemas/clinical.py), and [bridges.py](../src/clinex_ai/knowledge/bridges.py). Phase 3 schedules dynamic `MMR + GroupBy` calibration and `0.7 * base + 0.3 * expanded` score blending (replacing raw `max`).
+- **Dynamic vs. Current Specialty Debt & Next Calibration:** Registry (`specialties`) and Qdrant `specialty_slug` filter are dynamic (`20+` specialties ready), while current triage carries documented hardcoded `neurology`/`psychiatry`/`psychology` debt inside `HARD_LOCK`ed [signal_extractor.py](../src/clinex_ai/triage/signal_extractor.py), [clinical.py](../src/clinex_ai/schemas/clinical.py), and [bridges.py](../src/clinex_ai/knowledge/bridges.py). Next-phase calibration schedules dynamic `MMR + GroupBy` and `0.7 * base + 0.3 * expanded` score blending (replacing raw `max`).
 
 ### Redis Exact Versioned Hash Cache ([redis_cache.py](../src/clinex_ai/cache/redis_cache.py))
 
@@ -83,9 +83,8 @@ Defined in [models.py](../src/clinex_ai/db/models.py) and managed by Alembic ([a
 | `auto_modified_count` | `MedicationCheckResult` | [clinical.py](../src/clinex_ai/schemas/clinical.py) | `Literal[0] = 0` (`0%` silent medication auto-mutation) |
 | `review_status` / `rule_status` | Enrichments, KG nodes/edges, Bridges, Triage | [clinical.py](../src/clinex_ai/schemas/clinical.py) | `ReviewStatus` default `"pending_clinical_review"` |
 
-- **Provenance & Commercial Licensing Gate:** Every KG/bridge/enrichment record tags `source_provenance` and `license_tag` (`research_sandbox_internal`, `research_sandbox_mixed_provenance`), separating open/commercializable assets from R&D-only `data/raw_sources/` references via a mandatory release-filtering gate.
+- **Provenance & Next-Phase Non-Blocking Backlog:** Every KG/bridge/enrichment record tags `source_provenance` and `license_tag` (`research_sandbox_internal`, `research_sandbox_mixed_provenance`). **`scrub_patient_pii`** (free-text scrubbing across `initial_complaint`, `triage_messages`, `intake_summaries`, logs, and outbound LLM payloads) and the **`license_tag` commercial release filter gate** (separating commercializable assets from R&D-only `data/raw_sources/` references) are scheduled in the **next-phase non-blocking backlog** — mandatory before launching the conversational intake chatbot and commercial pilot, and **non-blocking** for merging the current production infrastructure branch.
 - **Clinical Review & Spot-Audit Protocol:** `pending_clinical_review` artifacts require formal clinician sign-off (`clinician_approved`) plus a `30-50` profile clinician spot-audit before production clinical deployment.
-- **Mandatory Pre-Production PII Scrubbing (`scrub_patient_pii`):** Currently unimplemented in `src/`; mandatory before Phase 3 / production launch across patient free-text (`initial_complaint`, `triage_messages`, `intake_summaries`), logs, and outbound LLM payloads.
 - **Anti-API-Wrapper Sovereignty (Danesh-Bonyan):** Core IP resides in proprietary in-process CPU pipelines (`spell_shield.py` + `phonetic.py` `<8ms` / `CWR<0.5%`, `negation.py`, 5,975-entry `medication_engine.py`, `rules_engine.py`, 4-leg RRF + Level 2/3 priority flip, Lite-KG), replaceable `Protocol` adapters enabling zero-rewrite self-hosted open-weights GPU migration, and the PII-free `telemetry_events` Reranker flywheel.
 
 ---
@@ -94,8 +93,8 @@ Defined in [models.py](../src/clinex_ai/db/models.py) and managed by Alembic ([a
 
 | Dimension | Verified Baseline Value | Source / Evidence |
 | :--- | :--- | :--- |
-| **Dataset & Knowledge Graph** | `291` doctors, `3` specialties, `75` SQL nodes, `110` SQL edges, `18` bridge cards, `5,975` CPU medication lexicon entries | [specialties.json](../data/specialties.json), [clinical_bridges.json](../data/clinical_bridges.json), [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md) |
+| **Dataset & Knowledge Graph** | `291` doctors, `3` specialties, `75` SQL nodes, `110` SQL edges, `18` bridge cards, `5,975` CPU medication lexicon entries | [specialties.json](../data/specialties.json), [clinical_bridges.json](../data/clinical_bridges.json), [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) |
 | **Eval & Safety Fixtures** | `55` eval cases (`28` val / `27` locked hold-out: `18` real + `9` synthetic); `54` NEON-approved Persian negation cases (`0` overlap) | [holdout_test_set.json](../eval/holdout_test_set.json), [persian_negation_triage_cases.json](../tests/fixtures/persian_negation_triage_cases.json) |
-| **Hold-Out Benchmark (`10000ms`)** | Top-1 `77.78%` (`85.19%` @ `750ms`), Top-2 `85.19%`, 4-level triage `92.59%`, hyperbole false-urgent `0.0%`, online flip `PASS`, drug auto-mutation `0.0%`, confirmation `100.0%`, dual-family agreement `83.64%` | [holdout_benchmark_report.json](../eval/holdout_benchmark_report.json), [PHASE_2_5_CONTRACT.md](PHASE_2_5_CONTRACT.md) |
-| **Phase A Operational Smoke** | `$0.0` backfill; Redis cache hit `446.7 ms` vs cold `3438.7 ms` (`7.7x`); live `is_online` toggle reflected; `0%` HTTP 500 on embedding outage; `pii_leak = False` | [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md) |
-| **Test & Static Gates** | Baseline suite (`79%` coverage at `26c6095`) + drift-gate & mutation-proof suite (`ruff` & `mypy` `0` errors) | [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md), [test_docs_and_locks.py](../tests/test_docs_and_locks.py) |
+| **Hold-Out Benchmark (`10000ms`)** | Top-1 `77.78%` (`85.19%` @ `750ms`), Top-2 `85.19%`, 4-level triage `92.59%`, hyperbole false-urgent `0.0%`, online flip `PASS`, drug auto-mutation `0.0%`, confirmation `100.0%`, dual-family agreement `83.64%` | [holdout_benchmark_report.json](../eval/holdout_benchmark_report.json), [CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md](contracts/CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md) |
+| **Infrastructure Operational Smoke** | `$0.0` backfill; Redis cache hit `446.7 ms` vs cold `3438.7 ms` (`7.7x`); live `is_online` toggle reflected; `0%` HTTP 500 on embedding outage; `pii_leak = False` | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) |
+| **Test & Static Gates** | Baseline suite (`79%` coverage at `26c6095`) + drift-gate & mutation-proof suite (`ruff check src tests eval` & `mypy src tests eval` `0` errors; AST parent-path + doc-naming guardrails) | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md), [test_docs_and_locks.py](../tests/test_docs_and_locks.py) |

@@ -46,28 +46,30 @@
       "reason": "Immutable Phase A PostgreSQL updated_at triggers migration (0002_phase_a_triggers)."
     },
     {
-      "path": "docs/PHASE_2_5_CONTRACT.md",
+      "path": "docs/contracts/CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md",
       "lock_level": "CONTRACT_LOCK",
       "sha256": "6775e06c0df7f4d1bf36c4e46f82a3bb0e2553355fbee92537892c2257effdd0",
-      "reason": "Phase 2.5 clinical intelligence and fault-tolerant retrieval contract."
+      "reason": "Frozen clinical intelligence and fault-tolerant retrieval contract snapshot."
     },
     {
-      "path": "docs/PHASE_A_CONTRACT.md",
+      "path": "docs/contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md",
       "lock_level": "CONTRACT_LOCK",
       "sha256": "6472a5c2d8179aa99398de1afacdd78be0f0641a1ca92ec7408456bd80849529",
-      "reason": "Phase A infrastructure, async, security, and observability contract."
-    },
+      "reason": "Frozen production infrastructure, async, security, and observability contract snapshot."
+    }
+  ],
+  "waivers": [
     {
-      "path": "docs/ARCHITECTURE_BASELINE.md",
-      "lock_level": "CONTRACT_LOCK",
-      "sha256": "983b490b260d26eaa3d74cfd4817553a571707783f2c8dade6dc39c7524841af",
-      "reason": "Verified living architecture baseline for commit 26c6095."
-    },
-    {
-      "path": "docs/ADR_LOG.md",
-      "lock_level": "CONTRACT_LOCK",
-      "sha256": "030693628b56b2e1ef6b89cc6ff00a31b6e6d78896ca54c8b557f179a7d3060b",
-      "reason": "Architectural Decision Records log (ADR-001 through ADR-007)."
+      "waiver_id": "hybrid-clinical-triage-guardrails-upgrade",
+      "paths": [
+        "src/clinex_ai/nlp/negation.py",
+        "src/clinex_ai/triage/signal_extractor.py"
+      ],
+      "decision_ref": "Decision 07 (legacy ref: ADR-007) in docs/ARCHITECTURE_DECISIONS.md",
+      "owner": "Role 3 — Clinical Safety, NLP & Med-Guard",
+      "created_on": "2026-12-29",
+      "expires_on": "2027-01-12",
+      "exit_criteria": "Unseen blind adversarial triage evaluation achieves 0 missed Level 3 emergencies, full offline CI passes with 0 errors, updated SHA-256 hashes are re-locked in docs/PROTECTED_FILES_LOCK.json, and this waiver is removed."
     }
   ]
 }

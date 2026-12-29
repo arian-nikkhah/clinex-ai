@@ -7,10 +7,10 @@ Clinex AI is a standalone **Backend Microservice / API Plugin** for medical cons
 ## Documentation & Agent Governance
 
 - **Agent Operating Contract:** [AGENTS.md](AGENTS.md) *(red lines, 6+2 ownership boundaries, closing gates)*
-- **Engineering Doc Hub:** [docs/INDEX.md](docs/INDEX.md) *(reading paths, lock governance, pruning loop)*
-- **Architecture Baseline (SSOT):** [docs/ARCHITECTURE_BASELINE.md](docs/ARCHITECTURE_BASELINE.md)
-- **Architectural Decisions:** [docs/ADR_LOG.md](docs/ADR_LOG.md)
-- **PM Protocol & Waivers:** [docs/GOVERNANCE.md](docs/GOVERNANCE.md)
+- **Documentation Map:** [docs/DOCUMENTATION_MAP.md](docs/DOCUMENTATION_MAP.md) *(reading paths, glossary, lock governance)*
+- **System Architecture:** [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md)
+- **Architecture Decisions:** [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md)
+- **Team Rules & Waivers:** [docs/TEAM_RULES_AND_WORKFLOW.md](docs/TEAM_RULES_AND_WORKFLOW.md)
 
 ## Local Quick Start
 
@@ -38,7 +38,7 @@ uvicorn clinex_ai.main:app --reload
 
 ```bash
 ruff check src tests eval
-mypy src tests
+mypy src tests eval
 pytest tests/test_docs_and_locks.py -q
 pytest -q
 ```

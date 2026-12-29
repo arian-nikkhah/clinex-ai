@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+      - "feature/**"
+      - "fix/**"
+      - "docs/**"
       - "feat/**"
   pull_request:
 
@@ -30,7 +33,7 @@ jobs:
         run: ruff check src tests eval
 
       - name: Mypy static type check
-        run: mypy src tests
+        run: mypy src tests eval
 
       - name: Fast governance and lock drift gate
         run: pytest tests/test_docs_and_locks.py -q

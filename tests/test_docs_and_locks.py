@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import inspect
 import json
 import re
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -22,27 +23,27 @@ from clinex_ai.db.base import Base
 from clinex_ai.main import app
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-MANIFEST_PATH = REPO_ROOT / "docs" / "LOCK_MANIFEST.json"
+MANIFEST_PATH = REPO_ROOT / "docs" / "PROTECTED_FILES_LOCK.json"
 AGENTS_PATH = REPO_ROOT / "AGENTS.md"
 README_PATH = REPO_ROOT / "README.md"
-GOVERNANCE_PATH = REPO_ROOT / "docs" / "GOVERNANCE.md"
-INDEX_PATH = REPO_ROOT / "docs" / "INDEX.md"
-ARCHITECTURE_BASELINE_PATH = REPO_ROOT / "docs" / "ARCHITECTURE_BASELINE.md"
-ADR_LOG_PATH = REPO_ROOT / "docs" / "ADR_LOG.md"
-UPGRADE_PLAN_PATH = REPO_ROOT / "docs" / "archive" / "ARCHITECTURE_UPGRADE_PLAN.md"
+TEAM_RULES_PATH = REPO_ROOT / "docs" / "TEAM_RULES_AND_WORKFLOW.md"
+DOC_MAP_PATH = REPO_ROOT / "docs" / "DOCUMENTATION_MAP.md"
+SYSTEM_ARCH_PATH = REPO_ROOT / "docs" / "SYSTEM_ARCHITECTURE.md"
+DECISIONS_PATH = REPO_ROOT / "docs" / "ARCHITECTURE_DECISIONS.md"
+UPGRADE_PLAN_PATH = REPO_ROOT / "docs" / "archive" / "LEGACY_ARCHITECTURE_UPGRADE_PLAN.md"
 
 IGNORED_MARKDOWN_DOCS: frozenset[str] = frozenset({"docs/PERSONAL_GUIDE_FA.md"})
 REQUIRED_MARKDOWN_DOCS: frozenset[str] = frozenset(
     {
         "AGENTS.md",
         "README.md",
-        "docs/INDEX.md",
-        "docs/GOVERNANCE.md",
-        "docs/ARCHITECTURE_BASELINE.md",
-        "docs/ADR_LOG.md",
-        "docs/PHASE_2_5_CONTRACT.md",
-        "docs/PHASE_A_CONTRACT.md",
-        "docs/archive/ARCHITECTURE_UPGRADE_PLAN.md",
+        "docs/DOCUMENTATION_MAP.md",
+        "docs/TEAM_RULES_AND_WORKFLOW.md",
+        "docs/SYSTEM_ARCHITECTURE.md",
+        "docs/ARCHITECTURE_DECISIONS.md",
+        "docs/contracts/CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md",
+        "docs/contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md",
+        "docs/archive/LEGACY_ARCHITECTURE_UPGRADE_PLAN.md",
     }
 )
 DOCS_TO_CHECK_LINKS: tuple[Path, ...] | None = None
@@ -50,14 +51,17 @@ DOCS_TO_CHECK_LINKS: tuple[Path, ...] | None = None
 # (module_attr_name, line_limit, inclusive)
 DOC_LINE_BUDGET_SPECS: tuple[tuple[str, int, bool], ...] = (
     ("AGENTS_PATH", 80, True),
-    ("GOVERNANCE_PATH", 80, True),
-    ("INDEX_PATH", 120, False),
-    ("ARCHITECTURE_BASELINE_PATH", 180, False),
+    ("README_PATH", 55, True),
+    ("TEAM_RULES_PATH", 95, True),
+    ("DOC_MAP_PATH", 120, False),
+    ("SYSTEM_ARCH_PATH", 180, False),
 )
 
 EXPECTED_SCHEMA_VERSION = "1.0"
 EXPECTED_HASH_MODE = "sha256_lf_normalized"
 EXPECTED_BASELINE_COMMIT = "26c6095"
+EXPECTED_ACTIVE_WAIVER_ID = "hybrid-clinical-triage-guardrails-upgrade"
+MAX_WAIVER_DAYS = 14
 
 REQUIRED_HARD_LOCK: frozenset[str] = frozenset(
     {
@@ -71,12 +75,24 @@ REQUIRED_HARD_LOCK: frozenset[str] = frozenset(
     }
 )
 
+WAIVABLE_HARD_LOCK: frozenset[str] = frozenset(
+    {
+        "src/clinex_ai/nlp/negation.py",
+        "src/clinex_ai/triage/signal_extractor.py",
+    }
+)
+
 REQUIRED_CONTRACT_LOCK: frozenset[str] = frozenset(
     {
-        "docs/PHASE_2_5_CONTRACT.md",
-        "docs/PHASE_A_CONTRACT.md",
-        "docs/ARCHITECTURE_BASELINE.md",
-        "docs/ADR_LOG.md",
+        "docs/contracts/CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md",
+        "docs/contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md",
+    }
+)
+
+LIVING_DOCS_NOT_BYTE_LOCKED: frozenset[str] = frozenset(
+    {
+        "docs/SYSTEM_ARCHITECTURE.md",
+        "docs/ARCHITECTURE_DECISIONS.md",
     }
 )
 
@@ -99,6 +115,10 @@ _EXTERNAL_SCHEME_RE = re.compile(r"^(?:https?|mailto|tel|ftp|data):", re.IGNOREC
 _TABLE_SEP_CELL_RE = re.compile(r"^:?-{3,}:?$")
 _SQL_IDENT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
+_CRYPTIC_DOC_NAME_RE = re.compile(
+    r"(?:^|[_-])(?:phase[_-]?(?:a|b|c|\d+(?:[_-]\d+)?)|p\d+|adr)(?:[_-]|$)",
+    re.IGNORECASE,
+)
 
 
 def _sha256_lf_normalized(path: Path) -> str:
@@ -108,7 +128,7 @@ def _sha256_lf_normalized(path: Path) -> str:
 def _load_manifest() -> dict[str, Any]:
     assert MANIFEST_PATH.is_file(), f"Missing lock manifest: {MANIFEST_PATH}"
     raw = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-    assert isinstance(raw, dict), "LOCK_MANIFEST.json root must be a JSON object."
+    assert isinstance(raw, dict), "PROTECTED_FILES_LOCK.json root must be a JSON object."
     return raw
 
 
@@ -180,7 +200,7 @@ def _extract_markdown_section_lines(markdown_text: str, heading_prefix: str) -> 
         if line.startswith("## "):
             break
         section_lines.append(line)
-    assert collecting, f"Section starting with {heading_prefix!r} not found in baseline doc."
+    assert collecting, f"Section starting with {heading_prefix!r} not found in architecture doc."
     return section_lines
 
 
@@ -254,6 +274,113 @@ def _parse_documented_sql_tables(baseline_text: str) -> set[str]:
     return documented
 
 
+def _parse_iso_date(value: Any, field_name: str, waiver_id: str) -> date:
+    assert isinstance(value, str) and value, (
+        f"Waiver '{waiver_id}' missing valid ISO date '{field_name}'."
+    )
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise AssertionError(
+            f"Waiver '{waiver_id}' has invalid ISO date for '{field_name}': {value!r}"
+        ) from exc
+
+
+def _validate_waivers(manifest: dict[str, Any], *, today: date | None = None) -> list[str]:
+    raw_waivers = manifest.get("waivers")
+    if raw_waivers is None:
+        return []
+    assert isinstance(raw_waivers, list), "Manifest 'waivers' must be a list when present."
+
+    effective_today = today if today is not None else date.today()
+    seen_ids: set[str] = set()
+    waiver_ids: list[str] = []
+
+    for idx, waiver in enumerate(raw_waivers):
+        assert isinstance(waiver, dict), f"Waiver #{idx} must be a JSON object."
+        waiver_id = waiver.get("waiver_id")
+        assert isinstance(waiver_id, str) and waiver_id.strip(), (
+            f"Waiver #{idx} missing non-empty 'waiver_id'."
+        )
+        assert waiver_id not in seen_ids, f"Duplicate waiver_id: {waiver_id}"
+        seen_ids.add(waiver_id)
+        waiver_ids.append(waiver_id)
+
+        paths = waiver.get("paths")
+        assert isinstance(paths, list) and len(paths) > 0, (
+            f"Waiver '{waiver_id}' must specify a non-empty 'paths' list."
+        )
+        for path in paths:
+            assert isinstance(path, str) and path, (
+                f"Waiver '{waiver_id}' contains an invalid path entry: {path!r}"
+            )
+            assert path in WAIVABLE_HARD_LOCK, (
+                f"Waiver '{waiver_id}' targets non-waivable path: {path}"
+            )
+
+        for required_text_field in ("decision_ref", "owner", "exit_criteria"):
+            val = waiver.get(required_text_field)
+            assert isinstance(val, str) and val.strip(), (
+                f"Waiver '{waiver_id}' missing non-empty '{required_text_field}'."
+            )
+
+        created_on = _parse_iso_date(waiver.get("created_on"), "created_on", waiver_id)
+        expires_on = _parse_iso_date(waiver.get("expires_on"), "expires_on", waiver_id)
+        window_days = (expires_on - created_on).days
+        assert 0 <= window_days <= MAX_WAIVER_DAYS, (
+            f"Waiver '{waiver_id}' window must be between 0 and {MAX_WAIVER_DAYS} days "
+            f"(got {window_days})."
+        )
+        assert expires_on >= effective_today, (
+            f"Waiver '{waiver_id}' expired on {expires_on.isoformat()} "
+            f"(today is {effective_today.isoformat()})."
+        )
+
+    return waiver_ids
+
+
+def _find_fragile_parent_index_lookups(src_root: Path) -> list[str]:
+    assert src_root.is_dir(), f"Missing source directory: {src_root}"
+    violations: list[str] = []
+
+    for py_file in sorted(src_root.rglob("*.py")):
+        source = py_file.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(py_file))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Subscript):
+                continue
+            if not (isinstance(node.value, ast.Attribute) and node.value.attr == "parents"):
+                continue
+            slice_node = node.slice
+            if (
+                isinstance(slice_node, ast.Constant)
+                and isinstance(slice_node.value, int)
+                and not isinstance(slice_node.value, bool)
+                and slice_node.value >= 2
+            ):
+                rel = py_file.relative_to(src_root).as_posix()
+                violations.append(f"{rel}:{node.lineno}: .parents[{slice_node.value}]")
+
+    return violations
+
+
+def _find_cryptic_doc_filenames(repo_root: Path) -> list[str]:
+    docs_dir = repo_root / "docs"
+    assert docs_dir.is_dir(), f"Missing docs directory: {docs_dir}"
+    violations: list[str] = []
+
+    for doc_path in sorted(docs_dir.rglob("*")):
+        if not doc_path.is_file():
+            continue
+        rel_posix = doc_path.relative_to(repo_root).as_posix()
+        if rel_posix in IGNORED_MARKDOWN_DOCS or rel_posix.startswith("docs/archive/"):
+            continue
+        if _CRYPTIC_DOC_NAME_RE.search(doc_path.stem):
+            violations.append(rel_posix)
+
+    return violations
+
+
 def test_lock_manifest_schema_and_hashes() -> None:
     """Check (1): manifest schema, canonical paths, and LF-normalized SHA-256 hashes match."""
     manifest = _load_manifest()
@@ -311,22 +438,27 @@ def test_lock_manifest_schema_and_hashes() -> None:
             mismatches.append(f"{rel_path}: expected={expected_hash} actual={actual_hash}")
 
     assert not missing_files, f"Locked files missing from repo: {missing_files}"
-    assert not mismatches, "LOCK_MANIFEST.json hash drift detected:\n" + "\n".join(mismatches)
+    assert not mismatches, "PROTECTED_FILES_LOCK.json hash drift detected:\n" + "\n".join(
+        mismatches
+    )
 
 
 def test_lock_manifest_registers_required_entries() -> None:
-    """Check (2): all required HARD_LOCK, Alembic migrations, and CONTRACT_LOCK are registered."""
+    """Check (2): HARD_LOCK, Alembic, and 2 frozen contracts registered; living docs unlocked."""
     manifest = _load_manifest()
     entries = manifest.get("entries")
     assert isinstance(entries, list), "Manifest 'entries' must be a list."
 
+    all_paths: set[str] = set()
     by_level: dict[str, set[str]] = {"HARD_LOCK": set(), "CONTRACT_LOCK": set()}
     for entry in entries:
         if isinstance(entry, dict):
             path = entry.get("path")
             level = entry.get("lock_level")
-            if isinstance(path, str) and level in by_level:
-                by_level[level].add(path)
+            if isinstance(path, str):
+                all_paths.add(path)
+                if level in by_level:
+                    by_level[level].add(path)
 
     alembic_migrations = _discover_alembic_migrations(REPO_ROOT)
     assert alembic_migrations, "Expected at least one Alembic migration under alembic/versions/."
@@ -334,15 +466,29 @@ def test_lock_manifest_registers_required_entries() -> None:
     required_hard = set(REQUIRED_HARD_LOCK) | alembic_migrations
     missing_hard = sorted(required_hard - by_level["HARD_LOCK"])
     missing_contract = sorted(REQUIRED_CONTRACT_LOCK - by_level["CONTRACT_LOCK"])
+    unexpected_living_locks = sorted(LIVING_DOCS_NOT_BYTE_LOCKED & all_paths)
 
     assert not missing_hard, f"Missing required HARD_LOCK entries: {missing_hard}"
     assert not missing_contract, f"Missing required CONTRACT_LOCK entries: {missing_contract}"
+    assert not unexpected_living_locks, (
+        "Living docs must not be byte-locked in PROTECTED_FILES_LOCK.json: "
+        f"{unexpected_living_locks}"
+    )
+
+
+def test_lock_manifest_waivers_are_valid_and_bounded() -> None:
+    """Check (3): manifest waivers target waivable HARD_LOCK paths within <= 14 days."""
+    manifest = _load_manifest()
+    waiver_ids = _validate_waivers(manifest)
+    assert EXPECTED_ACTIVE_WAIVER_ID in waiver_ids, (
+        f"Expected active waiver '{EXPECTED_ACTIVE_WAIVER_ID}' in PROTECTED_FILES_LOCK.json."
+    )
 
 
 def test_live_api_v1_routes_bidirectional_parity() -> None:
-    """Check (3): live FastAPI /api/v1 routes equal Section 2 table in baseline doc."""
-    assert ARCHITECTURE_BASELINE_PATH.is_file(), f"Missing {ARCHITECTURE_BASELINE_PATH}"
-    baseline_text = ARCHITECTURE_BASELINE_PATH.read_text(encoding="utf-8")
+    """Check (4): live FastAPI /api/v1 routes equal Section 2 table in SYSTEM_ARCHITECTURE.md."""
+    assert SYSTEM_ARCH_PATH.is_file(), f"Missing {SYSTEM_ARCH_PATH}"
+    baseline_text = SYSTEM_ARCH_PATH.read_text(encoding="utf-8")
 
     live_routes = _collect_live_api_v1_routes()
     assert live_routes, "Expected at least one live /api/v1 FastAPI route."
@@ -362,9 +508,9 @@ def test_live_api_v1_routes_bidirectional_parity() -> None:
 
 
 def test_sql_tables_bidirectional_parity() -> None:
-    """Check (4): SQLAlchemy Base.metadata.tables equals Section 3 table in baseline doc."""
-    assert ARCHITECTURE_BASELINE_PATH.is_file(), f"Missing {ARCHITECTURE_BASELINE_PATH}"
-    baseline_text = ARCHITECTURE_BASELINE_PATH.read_text(encoding="utf-8")
+    """Check (5): SQLAlchemy Base.metadata.tables equals Section 3 table in architecture doc."""
+    assert SYSTEM_ARCH_PATH.is_file(), f"Missing {SYSTEM_ARCH_PATH}"
+    baseline_text = SYSTEM_ARCH_PATH.read_text(encoding="utf-8")
 
     live_tables = set(Base.metadata.tables.keys())
     assert live_tables, "Expected at least one SQLAlchemy table in Base.metadata."
@@ -382,22 +528,22 @@ def test_sql_tables_bidirectional_parity() -> None:
 
 
 def test_upgrade_plan_has_no_stale_frozen_header() -> None:
-    """Check (5): archived upgrade plan has no active 'Implementation Frozen' header."""
+    """Check (6): archived upgrade plan has no active 'Implementation Frozen' header."""
     assert UPGRADE_PLAN_PATH.is_file(), f"Missing {UPGRADE_PLAN_PATH}"
     header_lines = UPGRADE_PLAN_PATH.read_text(encoding="utf-8").splitlines()[:10]
     header_text = "\n".join(header_lines).lower()
 
     assert "implementation frozen" not in header_text, (
         "Stale active 'Implementation Frozen' status header found in "
-        "docs/archive/ARCHITECTURE_UPGRADE_PLAN.md."
+        "docs/archive/LEGACY_ARCHITECTURE_UPGRADE_PLAN.md."
     )
     assert "superseded" in header_text, (
-        "Expected docs/archive/ARCHITECTURE_UPGRADE_PLAN.md header to mark it as superseded."
+        "Expected docs/archive/LEGACY_ARCHITECTURE_UPGRADE_PLAN.md header to mark it superseded."
     )
 
 
 def test_relative_markdown_links_resolve() -> None:
-    """Check (6): relative links in AGENTS.md, README.md & tracked docs/** resolve in repo."""
+    """Check (7): relative links in AGENTS.md, README.md & tracked docs/** resolve in repo."""
     repo_root_resolved = REPO_ROOT.resolve()
     broken_links: list[str] = []
 
@@ -418,7 +564,7 @@ def test_relative_markdown_links_resolve() -> None:
 
 
 def test_doc_line_budgets() -> None:
-    """Check (7): AGENTS.md, GOVERNANCE.md, INDEX.md, and ARCHITECTURE_BASELINE.md fit budgets."""
+    """Check (8): AGENTS, README, TEAM_RULES, DOCUMENTATION_MAP & SYSTEM_ARCHITECTURE fit caps."""
     current_module = sys.modules[__name__]
     violations: list[str] = []
 
@@ -438,26 +584,47 @@ def test_doc_line_budgets() -> None:
     )
 
 
-def test_adr_log_records_rejected_pure_regex_path() -> None:
-    """Check (8): docs/ADR_LOG.md records ADR-007R with Rejected status for pure-regex triage."""
-    assert ADR_LOG_PATH.is_file(), f"Missing {ADR_LOG_PATH}"
-    adr_text = ADR_LOG_PATH.read_text(encoding="utf-8")
+def test_decisions_doc_records_rejected_pure_regex_path() -> None:
+    """Check (9): ARCHITECTURE_DECISIONS.md records Decision 07 (Rejected) for pure-regex."""
+    assert DECISIONS_PATH.is_file(), f"Missing {DECISIONS_PATH}"
+    decisions_text = DECISIONS_PATH.read_text(encoding="utf-8")
 
-    assert re.search(r"\bADR-007R\b", adr_text) is not None, (
-        "docs/ADR_LOG.md must record ADR-007R for the halted pure-regex triage path."
+    assert re.search(r"Decision 07 \(Rejected\)", decisions_text) is not None, (
+        "docs/ARCHITECTURE_DECISIONS.md must record 'Decision 07 (Rejected)' "
+        "for the halted pure-regex triage path."
     )
-    assert re.search(r"ADR-007R[^\n]*\bRejected\b", adr_text, re.IGNORECASE) is not None, (
-        "docs/ADR_LOG.md must explicitly mark ADR-007R with Rejected status."
+    assert re.search(r"Decision 07 \(Rejected\)[^\n]*\bRejected\b", decisions_text) is not None, (
+        "docs/ARCHITECTURE_DECISIONS.md must explicitly mark Decision 07 (Rejected) with Rejected."
     )
-    assert re.search(r"ADR-007R[^\n]*pure[- ]regex", adr_text, re.IGNORECASE) is not None, (
-        "docs/ADR_LOG.md must document that ADR-007R covers the pure-regex triage path."
+    assert (
+        re.search(r"Decision 07 \(Rejected\)[^\n]*pure[- ]regex", decisions_text, re.IGNORECASE)
+        is not None
+    ), (
+        "docs/ARCHITECTURE_DECISIONS.md must document that Decision 07 (Rejected) "
+        "covers the pure-regex triage path."
+    )
+
+
+def test_src_has_no_fragile_parent_index_lookups() -> None:
+    """Check (10): src/ contains no fragile .parents[n] lookups where n >= 2."""
+    violations = _find_fragile_parent_index_lookups(REPO_ROOT / "src")
+    assert not violations, (
+        "Fragile .parents[n] (n >= 2) lookup(s) found in src/:\n" + "\n".join(violations)
+    )
+
+
+def test_docs_follow_human_readable_naming_standard() -> None:
+    """Check (11): active docs/ filenames contain no cryptic phase/priority/ADR codes."""
+    violations = _find_cryptic_doc_filenames(REPO_ROOT)
+    assert not violations, (
+        "Non-human-readable doc filename(s) violating naming standard:\n" + "\n".join(violations)
     )
 
 
 def test_clinical_red_line_invariants_in_schemas_and_baseline() -> None:
-    """Check (7): all 7 clinical red-line fields exist in clinex_ai.schemas and baseline doc."""
-    assert ARCHITECTURE_BASELINE_PATH.is_file(), f"Missing {ARCHITECTURE_BASELINE_PATH}"
-    baseline_text = ARCHITECTURE_BASELINE_PATH.read_text(encoding="utf-8")
+    """Check (12): all 7 clinical red-line fields exist in clinex_ai.schemas & architecture doc."""
+    assert SYSTEM_ARCH_PATH.is_file(), f"Missing {SYSTEM_ARCH_PATH}"
+    baseline_text = SYSTEM_ARCH_PATH.read_text(encoding="utf-8")
 
     schema_fields: set[str] = set()
     for name in getattr(schemas, "__all__", dir(schemas)):
@@ -476,13 +643,13 @@ def test_clinical_red_line_invariants_in_schemas_and_baseline() -> None:
         f"Clinical red-line fields missing from clinex_ai.schemas: {missing_in_schemas}"
     )
     assert not missing_in_doc, (
-        "Clinical red-line fields missing from docs/ARCHITECTURE_BASELINE.md: "
+        "Clinical red-line fields missing from docs/SYSTEM_ARCHITECTURE.md: "
         f"{missing_in_doc}"
     )
 
 
 def test_clinical_red_line_runtime_validation_enforcement() -> None:
-    """Check (8): Pydantic v2 rejects every clinical red-line violation at runtime."""
+    """Check (13): Pydantic v2 rejects every clinical red-line violation at runtime."""
     # 1. SafetyDisclaimer non-diagnostic & non-prescriptive red lines
     disclaimer = schemas.SafetyDisclaimer()
     assert disclaimer.is_diagnosis is False
@@ -609,14 +776,21 @@ def test_clinical_red_line_runtime_validation_enforcement() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _write_manifest(manifest_path: Path, entries: list[dict[str, Any]]) -> None:
+def _write_manifest(
+    manifest_path: Path,
+    entries: list[dict[str, Any]],
+    *,
+    waivers: list[dict[str, Any]] | None = None,
+) -> None:
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
+    payload: dict[str, Any] = {
         "schema_version": EXPECTED_SCHEMA_VERSION,
         "hash_mode": EXPECTED_HASH_MODE,
         "baseline_commit": EXPECTED_BASELINE_COMMIT,
         "entries": entries,
     }
+    if waivers is not None:
+        payload["waivers"] = waivers
     manifest_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
@@ -629,7 +803,7 @@ def test_mutation_proof_locked_file_tamper_and_crlf_invariance(
     locked_file.write_bytes(b"line1\nline2\n")
 
     digest = _sha256_lf_normalized(locked_file)
-    manifest_path = tmp_path / "docs" / "LOCK_MANIFEST.json"
+    manifest_path = tmp_path / "docs" / "PROTECTED_FILES_LOCK.json"
     _write_manifest(
         manifest_path,
         [
@@ -673,10 +847,10 @@ def test_mutation_proof_locked_file_tamper_and_crlf_invariance(
         test_lock_manifest_schema_and_hashes()
 
 
-def test_mutation_proof_missing_or_downgraded_hard_lock_and_unregistered_alembic(
+def test_mutation_proof_missing_downgraded_alembic_and_living_doc_locks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Mutation proof (b): missing/downgraded HARD_LOCK or unregistered migration fails."""
+    """Mutation proof (b): missing/downgraded lock, new migration, or byte-locked living doc."""
     all_required_entries: list[dict[str, Any]] = []
     dummy_hash = "0" * 64
     for rel_path in sorted(REQUIRED_HARD_LOCK):
@@ -704,7 +878,7 @@ def test_mutation_proof_missing_or_downgraded_hard_lock_and_unregistered_alembic
             }
         )
 
-    manifest_path = tmp_path / "docs" / "LOCK_MANIFEST.json"
+    manifest_path = tmp_path / "docs" / "PROTECTED_FILES_LOCK.json"
     _write_manifest(manifest_path, all_required_entries)
 
     current_module = sys.modules[__name__]
@@ -737,13 +911,74 @@ def test_mutation_proof_missing_or_downgraded_hard_lock_and_unregistered_alembic
     unregistered.write_text("# new migration\n", encoding="utf-8")
     with pytest.raises(AssertionError, match="0003_unregistered_test.py"):
         test_lock_manifest_registers_required_entries()
+    unregistered.unlink()
+
+    # Case 4: anti-golden-cage check rejects byte-locking living docs
+    for living_doc in sorted(LIVING_DOCS_NOT_BYTE_LOCKED):
+        with_living = [
+            *all_required_entries,
+            {
+                "path": living_doc,
+                "lock_level": "CONTRACT_LOCK",
+                "sha256": dummy_hash,
+                "reason": "Should be rejected by anti-golden-cage rule.",
+            },
+        ]
+        _write_manifest(manifest_path, with_living)
+        with pytest.raises(AssertionError, match="must not be byte-locked"):
+            test_lock_manifest_registers_required_entries()
+
+
+def test_mutation_proof_waiver_governance_rules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (c): non-waivable target, >14 day window, and expired waivers fail."""
+    today = date.today()
+    manifest_path = tmp_path / "docs" / "PROTECTED_FILES_LOCK.json"
+    monkeypatch.setattr(sys.modules[__name__], "MANIFEST_PATH", manifest_path)
+
+    base_waiver: dict[str, Any] = {
+        "waiver_id": "test-valid-waiver",
+        "paths": ["src/clinex_ai/nlp/negation.py"],
+        "decision_ref": "Decision 07 (legacy ref: ADR-007)",
+        "owner": "Role 3",
+        "created_on": today.isoformat(),
+        "expires_on": (today + timedelta(days=14)).isoformat(),
+        "exit_criteria": "0 missed emergencies and re-locked hashes.",
+    }
+
+    # Positive control passes
+    _write_manifest(manifest_path, [], waivers=[base_waiver])
+    assert _validate_waivers(_load_manifest(), today=today) == ["test-valid-waiver"]
+
+    # Case 1: non-waivable permanent lock path must fail
+    non_waivable = {**base_waiver, "paths": ["eval/holdout_test_set.json"]}
+    _write_manifest(manifest_path, [], waivers=[non_waivable])
+    with pytest.raises(AssertionError, match="non-waivable path"):
+        _validate_waivers(_load_manifest(), today=today)
+
+    # Case 2: window > 14 days must fail
+    too_long = {**base_waiver, "expires_on": (today + timedelta(days=15)).isoformat()}
+    _write_manifest(manifest_path, [], waivers=[too_long])
+    with pytest.raises(AssertionError, match="14 days"):
+        _validate_waivers(_load_manifest(), today=today)
+
+    # Case 3: expired waiver must fail
+    expired = {
+        **base_waiver,
+        "created_on": (today - timedelta(days=10)).isoformat(),
+        "expires_on": (today - timedelta(days=1)).isoformat(),
+    }
+    _write_manifest(manifest_path, [], waivers=[expired])
+    with pytest.raises(AssertionError, match="expired"):
+        _validate_waivers(_load_manifest(), today=today)
 
 
 def test_mutation_proof_stale_frozen_header_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Mutation proof (c): re-introducing 'Implementation Frozen' fails header hygiene check."""
-    fake_plan = tmp_path / "ARCHITECTURE_UPGRADE_PLAN.md"
+    """Mutation proof (d): re-introducing 'Implementation Frozen' fails header hygiene check."""
+    fake_plan = tmp_path / "LEGACY_ARCHITECTURE_UPGRADE_PLAN.md"
     fake_plan.write_text(
         "# Plan\n\n> Status: Implementation Frozen (Superseded)\n",
         encoding="utf-8",
@@ -757,7 +992,7 @@ def test_mutation_proof_stale_frozen_header_fails(
 def test_mutation_proof_broken_and_escaping_markdown_links_fail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Mutation proof (d): broken relative links and repo-escaping links fail link check."""
+    """Mutation proof (e): broken relative links and repo-escaping links fail link check."""
     readme = tmp_path / "README.md"
     readme.write_text("See [Broken](docs/missing_file.md).\n", encoding="utf-8")
 
@@ -776,10 +1011,10 @@ def test_mutation_proof_broken_and_escaping_markdown_links_fail(
 def test_mutation_proof_api_v1_route_drift_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Mutation proof (e): undocumented live route or ghost documented route fails parity."""
-    original_baseline = ARCHITECTURE_BASELINE_PATH.read_text(encoding="utf-8")
-    temp_baseline = tmp_path / "ARCHITECTURE_BASELINE.md"
-    monkeypatch.setattr(sys.modules[__name__], "ARCHITECTURE_BASELINE_PATH", temp_baseline)
+    """Mutation proof (f): undocumented live route or ghost documented route fails parity."""
+    original_baseline = SYSTEM_ARCH_PATH.read_text(encoding="utf-8")
+    temp_baseline = tmp_path / "SYSTEM_ARCHITECTURE.md"
+    monkeypatch.setattr(sys.modules[__name__], "SYSTEM_ARCH_PATH", temp_baseline)
 
     # Case 1: drop GET /api/v1/health from Section 2 table (even if mentioned in Section 1 prose)
     missing_route_text = (
@@ -809,10 +1044,10 @@ def test_mutation_proof_api_v1_route_drift_fails(
 def test_mutation_proof_sql_table_drift_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Mutation proof (f): undocumented live SQL table or ghost documented table fails parity."""
-    original_baseline = ARCHITECTURE_BASELINE_PATH.read_text(encoding="utf-8")
-    temp_baseline = tmp_path / "ARCHITECTURE_BASELINE.md"
-    monkeypatch.setattr(sys.modules[__name__], "ARCHITECTURE_BASELINE_PATH", temp_baseline)
+    """Mutation proof (g): undocumented live SQL table or ghost documented table fails parity."""
+    original_baseline = SYSTEM_ARCH_PATH.read_text(encoding="utf-8")
+    temp_baseline = tmp_path / "SYSTEM_ARCHITECTURE.md"
+    monkeypatch.setattr(sys.modules[__name__], "SYSTEM_ARCH_PATH", temp_baseline)
 
     # Case 1: drop telemetry_events from Section 3 table
     missing_table_text = "\n".join(
@@ -843,31 +1078,35 @@ def _write_n_lines(path: Path, count: int) -> None:
 def test_mutation_proof_doc_line_budgets_and_agents_cap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Mutation proof (g): AGENTS.md > 80 and doc line-budget overflows fail; boundary passes."""
+    """Mutation proof (h): AGENTS.md > 80 and doc line-budget overflows fail; boundary passes."""
     current_module = sys.modules[__name__]
     agents_file = tmp_path / "AGENTS.md"
-    gov_file = tmp_path / "docs" / "GOVERNANCE.md"
-    index_file = tmp_path / "docs" / "INDEX.md"
-    baseline_file = tmp_path / "docs" / "ARCHITECTURE_BASELINE.md"
+    readme_file = tmp_path / "README.md"
+    rules_file = tmp_path / "docs" / "TEAM_RULES_AND_WORKFLOW.md"
+    doc_map_file = tmp_path / "docs" / "DOCUMENTATION_MAP.md"
+    system_arch_file = tmp_path / "docs" / "SYSTEM_ARCHITECTURE.md"
 
     monkeypatch.setattr(current_module, "AGENTS_PATH", agents_file)
-    monkeypatch.setattr(current_module, "GOVERNANCE_PATH", gov_file)
-    monkeypatch.setattr(current_module, "INDEX_PATH", index_file)
-    monkeypatch.setattr(current_module, "ARCHITECTURE_BASELINE_PATH", baseline_file)
+    monkeypatch.setattr(current_module, "README_PATH", readme_file)
+    monkeypatch.setattr(current_module, "TEAM_RULES_PATH", rules_file)
+    monkeypatch.setattr(current_module, "DOC_MAP_PATH", doc_map_file)
+    monkeypatch.setattr(current_module, "SYSTEM_ARCH_PATH", system_arch_file)
 
     # Exact upper-bound positive control passes
     _write_n_lines(agents_file, 80)
-    _write_n_lines(gov_file, 80)
-    _write_n_lines(index_file, 119)
-    _write_n_lines(baseline_file, 179)
+    _write_n_lines(readme_file, 55)
+    _write_n_lines(rules_file, 95)
+    _write_n_lines(doc_map_file, 119)
+    _write_n_lines(system_arch_file, 179)
     test_doc_line_budgets()
 
     # Overflow on each budgeted doc must fail
     for target_file, bad_count, good_count in (
         (agents_file, 81, 80),
-        (gov_file, 81, 80),
-        (index_file, 120, 119),
-        (baseline_file, 180, 179),
+        (readme_file, 56, 55),
+        (rules_file, 96, 95),
+        (doc_map_file, 120, 119),
+        (system_arch_file, 180, 179),
     ):
         _write_n_lines(target_file, bad_count)
         with pytest.raises(AssertionError, match=re.escape(target_file.name)):
@@ -875,10 +1114,10 @@ def test_mutation_proof_doc_line_budgets_and_agents_cap(
         _write_n_lines(target_file, good_count)
 
 
-def test_mutation_proof_agents_and_governance_links_and_ci_ignore(
+def test_mutation_proof_agents_and_rules_links_and_ci_ignore(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Mutation proof (h): broken/escaping links in AGENTS & GOVERNANCE fail; CI ignore safe."""
+    """Mutation proof (i): broken/escaping links in AGENTS & TEAM_RULES fail; CI ignore safe."""
     current_module = sys.modules[__name__]
     monkeypatch.setattr(current_module, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(current_module, "DOCS_TO_CHECK_LINKS", None)
@@ -903,46 +1142,106 @@ def test_mutation_proof_agents_and_governance_links_and_ci_ignore(
         test_relative_markdown_links_resolve()
     agents.write_text("# Clean Doc\n", encoding="utf-8")
 
-    # Broken and escaping links in docs/GOVERNANCE.md fail
-    gov = tmp_path / "docs" / "GOVERNANCE.md"
-    gov.write_text("See [Missing](missing_target.md).\n", encoding="utf-8")
-    with pytest.raises(AssertionError, match="docs/GOVERNANCE.md -> missing_target.md"):
+    # Broken and escaping links in docs/TEAM_RULES_AND_WORKFLOW.md fail
+    rules = tmp_path / "docs" / "TEAM_RULES_AND_WORKFLOW.md"
+    rules.write_text("See [Missing](missing_target.md).\n", encoding="utf-8")
+    with pytest.raises(
+        AssertionError, match="docs/TEAM_RULES_AND_WORKFLOW.md -> missing_target.md"
+    ):
         test_relative_markdown_links_resolve()
 
-    gov.write_text("See [Escape](../../outside.md).\n", encoding="utf-8")
+    rules.write_text("See [Escape](../../outside.md).\n", encoding="utf-8")
     with pytest.raises(AssertionError, match="escapes repo root"):
         test_relative_markdown_links_resolve()
 
 
-def test_mutation_proof_adr_rejected_traceability_fails(
+def test_mutation_proof_decisions_rejected_traceability_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Mutation proof (i): removing ADR-007R or Rejected status from ADR_LOG.md fails."""
-    fake_adr = tmp_path / "ADR_LOG.md"
-    monkeypatch.setattr(sys.modules[__name__], "ADR_LOG_PATH", fake_adr)
+    """Mutation proof (j): removing Decision 07 (Rejected) or pure-regex note fails."""
+    fake_decisions = tmp_path / "ARCHITECTURE_DECISIONS.md"
+    monkeypatch.setattr(sys.modules[__name__], "DECISIONS_PATH", fake_decisions)
 
     # Positive control passes
-    fake_adr.write_text(
-        "| `ADR-007R` | Pure-Regex Triage Expansion | **Rejected** | "
-        "[PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md) |\n",
+    fake_decisions.write_text(
+        "- **`Decision 07 (Rejected)`: Pure-Regex Clinical Triage Expansion "
+        "(`legacy ref: ADR-007R`, `Status: Rejected`):** Halted.\n",
         encoding="utf-8",
     )
-    test_adr_log_records_rejected_pure_regex_path()
+    test_decisions_doc_records_rejected_pure_regex_path()
 
-    # Case 1: remove ADR-007R completely
-    fake_adr.write_text(
-        "| `ADR-002R` | Neo4j | **Rejected** | "
-        "[ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md) |\n",
+    # Case 1: remove Decision 07 (Rejected) completely
+    fake_decisions.write_text(
+        "- **`Decision 02 (Rejected)`: Dedicated Neo4j Cluster (`Status: Rejected`):** Replaced.\n",
         encoding="utf-8",
     )
-    with pytest.raises(AssertionError, match="ADR-007R"):
-        test_adr_log_records_rejected_pure_regex_path()
+    with pytest.raises(AssertionError, match=r"Decision 07 \(Rejected\)"):
+        test_decisions_doc_records_rejected_pure_regex_path()
 
-    # Case 2: ADR-007R present but status changed away from Rejected
-    fake_adr.write_text(
-        "| `ADR-007R` | Pure-Regex Triage Expansion | Accepted | "
-        "[PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md) |\n",
+    # Case 2: Decision 07 (Rejected) missing pure-regex note
+    fake_decisions.write_text(
+        "- **`Decision 07 (Rejected)`: Something Else (`Status: Rejected`):** Halted.\n",
         encoding="utf-8",
     )
-    with pytest.raises(AssertionError, match="Rejected"):
-        test_adr_log_records_rejected_pure_regex_path()
+    with pytest.raises(AssertionError, match="pure-regex"):
+        test_decisions_doc_records_rejected_pure_regex_path()
+
+
+def test_mutation_proof_ast_parent_index_guardrail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (k): .parents[2] and .parents[3] fail; iteration and .parents[1] pass."""
+    fake_src = tmp_path / "src" / "pkg"
+    fake_src.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
+
+    # Safe usage passes (0% false positives)
+    sample = fake_src / "safe_paths.py"
+    sample.write_text(
+        "from pathlib import Path\n"
+        "here = Path(__file__).resolve()\n"
+        "parent = here.parents[1]\n"
+        "for candidate in here.parents:\n"
+        "    if (candidate / 'pyproject.toml').is_file():\n"
+        "        break\n",
+        encoding="utf-8",
+    )
+    test_src_has_no_fragile_parent_index_lookups()
+
+    # Fragile usages fail
+    for bad_expr in ("root = here.parents[2]", "root = Path(__file__).resolve().parents[3]"):
+        sample.write_text(
+            f"from pathlib import Path\nhere = Path(__file__).resolve()\n{bad_expr}\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(AssertionError, match=r"\.parents\["):
+            test_src_has_no_fragile_parent_index_lookups()
+
+
+def test_mutation_proof_human_readable_doc_naming_guardrail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (l): cryptic doc names fail outside archive/; valid & archive/ pass."""
+    docs_dir = tmp_path / "docs"
+    archive_dir = docs_dir / "archive"
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
+
+    # Positive controls: clean names and archived historical file pass
+    (docs_dir / "CLINICAL_SAFETY_GUIDE.md").write_text("# Valid\n", encoding="utf-8")
+    (docs_dir / "PRODUCTION_SETUP.md").write_text("# Valid\n", encoding="utf-8")
+    (archive_dir / "PHASE_A_ARCHIVE_NOTE.md").write_text("# Archived\n", encoding="utf-8")
+    test_docs_follow_human_readable_naming_standard()
+
+    for bad_name in (
+        "PHASE_A_NOTES.md",
+        "phase_2_5_spec.md",
+        "p0_checklist.md",
+        "p1_audit.md",
+        "ADR_LOG.md",
+    ):
+        bad_file = docs_dir / bad_name
+        bad_file.write_text("# Bad\n", encoding="utf-8")
+        with pytest.raises(AssertionError, match=re.escape(bad_name)):
+            test_docs_follow_human_readable_naming_standard()
+        bad_file.unlink()

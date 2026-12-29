@@ -6,14 +6,14 @@
 
 - **Clinical Safety (`clinex_ai.schemas`):** `is_diagnosis = False`, `is_prescription = False`, `blocks_user_flow = False` on `115`/`123` banners, `auto_modified_count == 0`, `requires_confirmation = True`, `confirmed_by_patient = True` on saved intake meds, and `patient_approved = True` to finalize intake summaries.
 - **Privacy & Secrets:** `0` PII/secrets committed or logged (`telemetry_events` hashes only). Never read, print, or commit `.env`, `data/raw_sources/`, or `docs/PERSONAL_GUIDE_FA.md`.
-- **Cost & Locks:** `$0.0` extra paid API calls on the `291` doctors; keep tests 100% offline. Obey `ADR-007` (no pure-regex triage expansion) and `docs/LOCK_MANIFEST.json` (`HARD_LOCK` files immutable without an approved Waiver).
+- **Cost & Locks:** `$0.0` extra paid API calls on the `291` doctors; keep tests 100% offline. Obey `Decision 07` (`legacy ref: ADR-007`, no pure-regex triage expansion) and `docs/PROTECTED_FILES_LOCK.json` (`HARD_LOCK` files immutable without an approved Waiver).
 - **Language:** `100%` English in source, tests, docs, CI, and PRs (`0` Persian outside clinical test fixtures/prompts).
 
 ### Exact Verification Commands (CI Parity)
 
 ```bash
 ruff check src tests eval
-mypy src tests
+mypy src tests eval
 pytest tests/test_docs_and_locks.py -q
 pytest -q
 ```
@@ -31,15 +31,20 @@ pytest -q
 | **7. Local ML & Data Flywheel** | Staged | `src/clinex_ai/ml/`, `scripts/ml/`, `tests/test_ml_*.py` |
 | **8. Compliance / Danesh-Bonyan** | Read-Only | `0` write scope; audit-only across `docs/`, `schemas/`, `eval/`, `data/clinical_bridges.json` |
 
+### Human-Readable Naming Standard
+
+- Branches use `<category>/<plain-english-goal>` and commits use `<type>(<plain-scope>): <clear summary>`; docs use self-explanatory plain-English names.
+- Never put cryptic codes (`phase-a`, `phase-2-5`, `p0`, `p1`, `adr_`) in branch names, commit subject lines, or active doc filenames (see [docs/TEAM_RULES_AND_WORKFLOW.md](docs/TEAM_RULES_AND_WORKFLOW.md)).
+
 ### Authoritative Documentation & PM Protocol
 
-- **Router:** [docs/INDEX.md](docs/INDEX.md) | **Live SSOT:** [docs/ARCHITECTURE_BASELINE.md](docs/ARCHITECTURE_BASELINE.md) | **Decisions:** [docs/ADR_LOG.md](docs/ADR_LOG.md)
-- **Locks:** [docs/LOCK_MANIFEST.json](docs/LOCK_MANIFEST.json) | **Governance & PM Protocol:** [docs/GOVERNANCE.md](docs/GOVERNANCE.md)
-- **No-Black-Box PM Reporting:** User-facing PM updates must end with the 5-part plain-Persian station report (`Station`, `What Changed`, `Why It Matters`, `Offline Proof`, `Next & Need`) and trigger the `2-Strike Rule` after 2 failed attempts (see [docs/GOVERNANCE.md](docs/GOVERNANCE.md)).
+- **Map:** [docs/DOCUMENTATION_MAP.md](docs/DOCUMENTATION_MAP.md) | **Architecture:** [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md) | **Decisions:** [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md)
+- **Locks:** [docs/PROTECTED_FILES_LOCK.json](docs/PROTECTED_FILES_LOCK.json) | **Team Rules & PM Protocol:** [docs/TEAM_RULES_AND_WORKFLOW.md](docs/TEAM_RULES_AND_WORKFLOW.md)
+- **No-Black-Box PM Reporting:** User-facing PM updates must end with the 5-part plain-Persian station report (`Station`, `What Changed`, `Why It Matters`, `Offline Proof`, `Next & Need`) and trigger the `2-Strike Rule` after 2 failed attempts (see [docs/TEAM_RULES_AND_WORKFLOW.md](docs/TEAM_RULES_AND_WORKFLOW.md)).
 
 ## 3. Mandatory Task-Closing Gate & Waiver Policy
 
 1. Stay strictly inside your assigned Role write scope; coordinate cross-file edits via Governance or API owners.
 2. Run all 4 CI parity commands (`ruff`, `mypy`, `test_docs_and_locks.py`, `pytest`) and confirm `0` errors before handoff.
-3. Add a regression test or static lock for every fixed bug class; log abandoned approaches as `Status: Rejected` in [docs/ADR_LOG.md](docs/ADR_LOG.md).
-4. **`HARD_LOCK` Reopening Policy:** Never modify `HARD_LOCK` files directly. Transitionable files (`negation.py`, `signal_extractor.py`) require a time-boxed Waiver in `LOCK_MANIFEST.json` (`adr_ref`, `owner`, `expires_on`, `exit_criteria`); permanent baselines (`eval/holdout_*`, `persian_negation_triage_cases.json`, `alembic/versions/*`) are non-waivable (see [docs/GOVERNANCE.md](docs/GOVERNANCE.md)).
+3. Add a regression test or static lock for every fixed bug class; log abandoned approaches as `Status: Rejected` in [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md).
+4. **`HARD_LOCK` Reopening Policy:** Never modify `HARD_LOCK` files directly. Transitionable files (`negation.py`, `signal_extractor.py`) require a time-boxed Waiver in `PROTECTED_FILES_LOCK.json` (`waiver_id`, `paths`, `decision_ref`, `owner`, `created_on`, `expires_on`, `exit_criteria`); permanent baselines (`eval/holdout_*`, `persian_negation_triage_cases.json`, `alembic/versions/*`) are non-waivable (see [docs/TEAM_RULES_AND_WORKFLOW.md](docs/TEAM_RULES_AND_WORKFLOW.md)).
