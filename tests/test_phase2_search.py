@@ -930,17 +930,23 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
         )
         self.assertEqual(weak_aff, {})
 
-        # Boundary 0.30 still yields ZERO boost; 0.75 reaches full 1.0 scale
+        # Boundary 0.28 still yields ZERO boost; 0.60 reaches full 1.0 scale
         floor_aff = _combine_specialty_affinities(
             {"neurology": 0.95},
             {},
-            bridge_confidence=0.30,
+            bridge_confidence=0.28,
         )
         self.assertEqual(floor_aff, {})
+        mid_aff = _combine_specialty_affinities(
+            {"neurology": 1.0},
+            {},
+            bridge_confidence=0.44,
+        )
+        self.assertAlmostEqual(mid_aff["neurology"], 0.50, places=4)
         full_aff = _combine_specialty_affinities(
             {"neurology": 0.95},
             {},
-            bridge_confidence=0.75,
+            bridge_confidence=0.60,
         )
         self.assertAlmostEqual(full_aff["neurology"], 0.95, places=4)
 
@@ -953,8 +959,8 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
         self.assertAlmostEqual(med_aff["neurology"], 0.95, places=4)
         self.assertNotIn("psychiatry", med_aff)
 
-        # Dense mode weight is gentler (0.12) than degraded sparse weight (0.22)
-        self.assertAlmostEqual(_DENSE_SPECIALTY_CALIBRATION_WEIGHT, 0.12, places=4)
+        # Dense mode weight is gentler (0.15) than degraded sparse weight (0.22)
+        self.assertAlmostEqual(_DENSE_SPECIALTY_CALIBRATION_WEIGHT, 0.15, places=4)
         self.assertAlmostEqual(_SPARSE_SPECIALTY_CALIBRATION_WEIGHT, 0.22, places=4)
 
     def test_sprint_2_outbound_llm_receives_scrubbed_pii_only(self) -> None:
@@ -963,6 +969,12 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
         from clinex_ai.schemas.search import DoctorSemanticSearchRequest
 
         captured_prompts: list[str] = []
+        captured_embeds: list[str] = []
+
+        class _CapturingEmbedder(_DeterministicKeywordEmbedder):
+            def embed_query(self, text: str, *, already_cleaned: bool = False) -> list[float]:
+                captured_embeds.append(text)
+                return super().embed_query(text, already_cleaned=already_cleaned)
 
         class _CapturingLLM:
             @property
@@ -1011,9 +1023,10 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
         with self.SessionLocal() as db:
             sync_doctors_to_qdrant(db, self.vector_store, self.embedder)
 
+        capturing_embedder = _CapturingEmbedder()
         search_service = HybridDoctorSearchService(
             vector_store=self.vector_store,
-            embedder=self.embedder,
+            embedder=capturing_embedder,
             online_llm=_CapturingLLM(),
             confidence_gate_min_score=0.99,  # force escalation so LLM receives payload
         )
@@ -1024,18 +1037,24 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
             f"شماره‌ام {raw_phone} و کد ملی {raw_nid}"
         )
         with self.SessionLocal() as db:
-            search_service.search(db, DoctorSemanticSearchRequest(query=query))
+            resp = search_service.search(db, DoctorSemanticSearchRequest(query=query))
         self.assertEqual(len(captured_prompts), 1)
-        sent = captured_prompts[0]
-        self.assertNotIn(raw_phone, sent)
-        self.assertNotIn(raw_nid, sent)
-        self.assertIn("[PHONE_REDACTED]", sent)
-        self.assertIn("[NATIONAL_ID_REDACTED]", sent)
-        self.assertIn("پرانول", sent)
-        self.assertIn("میگرن", sent)
+        self.assertGreaterEqual(len(captured_embeds), 1)
+        for outbound_text in (*captured_prompts, *captured_embeds):
+            self.assertNotIn(raw_phone, outbound_text)
+            self.assertNotIn(raw_nid, outbound_text)
+            self.assertIn("[PHONE_REDACTED]", outbound_text)
+            self.assertIn("[NATIONAL_ID_REDACTED]", outbound_text)
+            self.assertIn("پرانول", outbound_text)
+            self.assertIn("میگرن", outbound_text)
+        # Local medication detection still sees original query intact
+        self.assertTrue(
+            resp.medication_check is not None and len(resp.medication_check.mentions) > 0
+        )
 
-        # Verify async path scrubs identically
+        # Verify async path scrubs BOTH primary/expansion embeddings AND LLM payload identically
         captured_prompts.clear()
+        captured_embeds.clear()
 
         async def _run_async() -> None:
             async with self.AsyncSessionLocal() as adb:
@@ -1043,10 +1062,12 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
 
         asyncio.run(_run_async())
         self.assertEqual(len(captured_prompts), 1)
-        self.assertNotIn(raw_phone, captured_prompts[0])
-        self.assertNotIn(raw_nid, captured_prompts[0])
-        self.assertIn("[PHONE_REDACTED]", captured_prompts[0])
-        self.assertIn("[NATIONAL_ID_REDACTED]", captured_prompts[0])
+        self.assertGreaterEqual(len(captured_embeds), 1)
+        for outbound_text in (*captured_prompts, *captured_embeds):
+            self.assertNotIn(raw_phone, outbound_text)
+            self.assertNotIn(raw_nid, outbound_text)
+            self.assertIn("[PHONE_REDACTED]", outbound_text)
+            self.assertIn("[NATIONAL_ID_REDACTED]", outbound_text)
 
 
 if __name__ == "__main__":

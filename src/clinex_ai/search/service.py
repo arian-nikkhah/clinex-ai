@@ -74,9 +74,9 @@ _DEFAULT_GLOBAL_MEAN_RATING = 4.7
 _OUT_OF_DOMAIN_MAX_SCORE = 0.48
 _DEGRADED_SPARSE_URGENT_FLOOR = 0.30
 _MAX_LOCAL_SPARSE_EXPANSION_TERMS = 4
-_BRIDGE_CONFIDENCE_FLOOR = 0.30
-_BRIDGE_CONFIDENCE_SPAN = 0.45
-_DENSE_SPECIALTY_CALIBRATION_WEIGHT = 0.12
+_BRIDGE_CONFIDENCE_FLOOR = 0.28
+_BRIDGE_CONFIDENCE_SPAN = 0.32
+_DENSE_SPECIALTY_CALIBRATION_WEIGHT = 0.15
 _SPARSE_SPECIALTY_CALIBRATION_WEIGHT = 0.22
 _SPARSE_BRIDGE_FALLBACK_TOP_THRESHOLD = 0.72
 _SPARSE_BRIDGE_FALLBACK_MIN_HITS = 8
@@ -103,9 +103,9 @@ def _combine_specialty_affinities(
 ) -> dict[str, float]:
     """Dynamically fuse confidence-gated local bridge priors and ATC medication clues.
 
-    Bridge hits below ``_BRIDGE_CONFIDENCE_FLOOR`` (0.30) receive ``0.0`` scale so weak/noisy
+    Bridge hits below ``_BRIDGE_CONFIDENCE_FLOOR`` (0.28) receive ``0.0`` scale so weak/noisy
     bridge matches can never hijack strong dense embeddings (Decision 10 col_neuro_08 fix).
-    Above 0.30, scale ramps smoothly to 1.0 at 0.75. WHO ATC medication clues stay full strength.
+    Above 0.28, scale ramps smoothly to 1.0 at 0.60. WHO ATC medication clues stay full strength.
     """
     conf = clamp_unit(bridge_confidence)
     if conf < _BRIDGE_CONFIDENCE_FLOOR:
@@ -778,6 +778,10 @@ class HybridDoctorSearchService:
         med_specialty_clues = infer_medication_specialty_clues(med_result)
         spell_result = self._spell_shield.normalize_query(request.query)
         effective_query = spell_result.corrected_text
+        pii_scrub_result = scrub_patient_pii(effective_query)
+        scrubbed_query = (
+            pii_scrub_result.scrubbed_text if pii_scrub_result.pii_detected else effective_query
+        )
         bridge_result = self._local_bridge_matcher.match(effective_query)
         det_signals = extract_deterministic_signals(effective_query)
         bridge_expansion_query = self._build_local_bridge_expansion_query(
@@ -800,7 +804,7 @@ class HybridDoctorSearchService:
         query_vector: list[float] | None = None
 
         try:
-            query_vector = self._embedder.embed_query(effective_query, already_cleaned=True)
+            query_vector = self._embedder.embed_query(scrubbed_query, already_cleaned=True)
             hit_scores = self._retrieve_hits(
                 query_text=effective_query,
                 query_vector=query_vector,
@@ -874,20 +878,16 @@ class HybridDoctorSearchService:
         )
 
         active_signals = det_signals
-        pii_scrub_result = scrub_patient_pii(effective_query)
-        outbound_query = (
-            pii_scrub_result.scrubbed_text if pii_scrub_result.pii_detected else effective_query
-        )
         if gate_result.escalate_to_llm and self._online_llm is not None:
             active_signals, llm_fo = extract_signals_with_llm(
-                outbound_query,
+                scrubbed_query,
                 self._online_llm,
                 timeout_seconds=self._online_llm_timeout,
             )
             fail_open_triggered = fail_open_triggered or llm_fo
 
         if active_signals.clinical_expansion_terms and hit_scores and query_vector is not None:
-            expansion_text = f"{outbound_query} | " + " ".join(
+            expansion_text = f"{scrubbed_query} | " + " ".join(
                 active_signals.clinical_expansion_terms
             )
             if self._spell_shield.validate_rewrite_preserves_entities(
@@ -981,6 +981,13 @@ class HybridDoctorSearchService:
         stages["spell_shield_ms"] = (time.perf_counter() - t0) * 1000
 
         t0 = time.perf_counter()
+        pii_scrub_result = scrub_patient_pii(effective_query)
+        scrubbed_query = (
+            pii_scrub_result.scrubbed_text if pii_scrub_result.pii_detected else effective_query
+        )
+        stages["pii_scrub_ms"] = (time.perf_counter() - t0) * 1000
+
+        t0 = time.perf_counter()
         bridge_result = self._local_bridge_matcher.match(effective_query)
         stages["local_bridge_ms"] = (time.perf_counter() - t0) * 1000
 
@@ -1011,7 +1018,7 @@ class HybridDoctorSearchService:
 
         emb_key = build_versioned_cache_key(
             namespace="emb",
-            normalized_query=effective_query,
+            normalized_query=scrubbed_query,
             model_name=self._embedder.model_name,
             alias_target=self._alias_target,
             enrichment_version=self._enrichment_version,
@@ -1025,9 +1032,9 @@ class HybridDoctorSearchService:
             else:
                 aembed = getattr(self._embedder, "aembed_query", None)
                 if callable(aembed):
-                    query_vector = await aembed(effective_query, already_cleaned=True)
+                    query_vector = await aembed(scrubbed_query, already_cleaned=True)
                 else:
-                    query_vector = self._embedder.embed_query(effective_query, already_cleaned=True)
+                    query_vector = self._embedder.embed_query(scrubbed_query, already_cleaned=True)
                 await self._cache.aset_embedding(
                     emb_key, query_vector, ttl_seconds=self._emb_ttl
                 )
@@ -1115,10 +1122,6 @@ class HybridDoctorSearchService:
         )
 
         active_signals: LLMClinicalSignals = det_signals
-        pii_scrub_result = scrub_patient_pii(effective_query)
-        outbound_query = (
-            pii_scrub_result.scrubbed_text if pii_scrub_result.pii_detected else effective_query
-        )
         skip_online_llm_shared_outage = (
             degraded_reason == "embedding_fallback_sparse"
             and _shares_upstream_gateway(self._embedder, self._online_llm)
@@ -1135,7 +1138,7 @@ class HybridDoctorSearchService:
                 t0 = time.perf_counter()
                 llm_key = build_versioned_cache_key(
                     namespace="llm",
-                    normalized_query=outbound_query,
+                    normalized_query=scrubbed_query,
                     model_name=self._online_llm.model_name,
                     alias_target=self._alias_target,
                     enrichment_version=self._enrichment_version,
@@ -1149,7 +1152,7 @@ class HybridDoctorSearchService:
                         cached_sig = None
                 if cached_sig is None:
                     active_signals, llm_fo = await aextract_signals_with_llm(
-                        outbound_query,
+                        scrubbed_query,
                         self._online_llm,
                         timeout_seconds=self._online_llm_timeout,
                     )
@@ -1161,7 +1164,7 @@ class HybridDoctorSearchService:
                 stages["online_llm_ms"] = (time.perf_counter() - t0) * 1000
 
         if active_signals.clinical_expansion_terms and hit_scores and query_vector is not None:
-            expansion_text = f"{outbound_query} | " + " ".join(
+            expansion_text = f"{scrubbed_query} | " + " ".join(
                 active_signals.clinical_expansion_terms
             )
             if self._spell_shield.validate_rewrite_preserves_entities(
