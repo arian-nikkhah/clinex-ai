@@ -18,11 +18,18 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 import clinex_ai.db.models  # noqa: F401 — ensure all ORM models register on Base.metadata
+import clinex_ai.knowledge.bridges as bridges_mod
+import clinex_ai.knowledge.release_gate as release_gate_mod
+import clinex_ai.nlp.medication_engine as medication_mod
+import clinex_ai.nlp.pii_scrubber as pii_scrubber_mod
 import clinex_ai.schemas as schemas
+import clinex_ai.search.confidence_gate as confidence_gate_mod
+import clinex_ai.search.ranking as ranking_mod
 from clinex_ai.db.base import Base
 from clinex_ai.main import app
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+GITIGNORE_PATH = REPO_ROOT / ".gitignore"
 MANIFEST_PATH = REPO_ROOT / "docs" / "PROTECTED_FILES_LOCK.json"
 AGENTS_PATH = REPO_ROOT / "AGENTS.md"
 README_PATH = REPO_ROOT / "README.md"
@@ -33,6 +40,35 @@ DECISIONS_PATH = REPO_ROOT / "docs" / "ARCHITECTURE_DECISIONS.md"
 UPGRADE_PLAN_PATH = REPO_ROOT / "docs" / "archive" / "LEGACY_ARCHITECTURE_UPGRADE_PLAN.md"
 
 IGNORED_MARKDOWN_DOCS: frozenset[str] = frozenset({"docs/PERSONAL_GUIDE_FA.md"})
+IGNORED_DOC_PREFIXES: tuple[str, ...] = ("docs/executive_reports/",)
+REQUIRED_GITIGNORE_RULES: tuple[str, ...] = (
+    ".env",
+    "data/raw_sources/",
+    "docs/PERSONAL_GUIDE_FA.md",
+    "docs/executive_reports/",
+)
+MATCHING_CORE_SYMBOLS: tuple[tuple[Any, str], ...] = (
+    (bridges_mod, "LocalClinicalBridgeMatcher"),
+    (medication_mod, "infer_medication_specialty_clues"),
+    (ranking_mod, "blend_retrieval_scores"),
+    (ranking_mod, "apply_mmr_rerank"),
+    (confidence_gate_mod, "evaluate_confidence_gate"),
+)
+PRE_PILOT_GUARD_SYMBOLS: tuple[tuple[Any, str], ...] = (
+    (pii_scrubber_mod, "scrub_patient_pii"),
+    (release_gate_mod, "evaluate_commercial_release_readiness"),
+    (release_gate_mod, "filter_commercial_assets"),
+    (release_gate_mod, "build_clinician_review_pack"),
+)
+ACTIVE_ENGLISH_DOC_ATTRS: tuple[str, ...] = (
+    "AGENTS_PATH",
+    "README_PATH",
+    "TEAM_RULES_PATH",
+    "DOC_MAP_PATH",
+    "SYSTEM_ARCH_PATH",
+    "DECISIONS_PATH",
+)
+_PERSIAN_CHAR_RE = re.compile(r"[\u0600-\u06FF]")
 REQUIRED_MARKDOWN_DOCS: frozenset[str] = frozenset(
     {
         "AGENTS.md",
@@ -151,7 +187,7 @@ def _collect_markdown_docs_for_links(repo_root: Path) -> list[Path]:
     collected: list[Path] = [repo_root / "AGENTS.md", repo_root / "README.md"]
     for md_path in sorted(docs_dir.rglob("*.md")):
         rel_posix = md_path.relative_to(repo_root).as_posix()
-        if rel_posix in IGNORED_MARKDOWN_DOCS:
+        if rel_posix in IGNORED_MARKDOWN_DOCS or rel_posix.startswith(IGNORED_DOC_PREFIXES):
             continue
         collected.append(md_path)
 
@@ -372,7 +408,11 @@ def _find_cryptic_doc_filenames(repo_root: Path) -> list[str]:
         if not doc_path.is_file():
             continue
         rel_posix = doc_path.relative_to(repo_root).as_posix()
-        if rel_posix in IGNORED_MARKDOWN_DOCS or rel_posix.startswith("docs/archive/"):
+        if (
+            rel_posix in IGNORED_MARKDOWN_DOCS
+            or rel_posix.startswith("docs/archive/")
+            or rel_posix.startswith(IGNORED_DOC_PREFIXES)
+        ):
             continue
         if _CRYPTIC_DOC_NAME_RE.search(doc_path.stem):
             violations.append(rel_posix)
@@ -497,6 +537,112 @@ def test_emergency_triage_scope_freeze_documented() -> None:
     )
     assert "Decision 09" in decisions_text, (
         "docs/ARCHITECTURE_DECISIONS.md must record 'Decision 09'."
+    )
+
+
+def test_gitignore_protects_local_only_artifacts() -> None:
+    """Check (15): .gitignore blocks secrets, raw corpora, personal guide & executive reports."""
+    assert GITIGNORE_PATH.is_file(), f"Missing {GITIGNORE_PATH}"
+    active_rules = {
+        line.strip()
+        for line in GITIGNORE_PATH.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    }
+    missing_rules = [rule for rule in REQUIRED_GITIGNORE_RULES if rule not in active_rules]
+    assert not missing_rules, (
+        f".gitignore missing required local-only ignore rules: {missing_rules}"
+    )
+
+
+def test_colloquial_matching_decision_and_invariants_documented() -> None:
+    """Check (16): Decision 10, Decision 08 resolution & core matching symbols stay synced."""
+    assert DECISIONS_PATH.is_file(), f"Missing {DECISIONS_PATH}"
+    assert SYSTEM_ARCH_PATH.is_file(), f"Missing {SYSTEM_ARCH_PATH}"
+
+    decisions_text = DECISIONS_PATH.read_text(encoding="utf-8")
+    arch_text = SYSTEM_ARCH_PATH.read_text(encoding="utf-8")
+
+    assert re.search(r"^## Decision 10:", decisions_text, re.MULTILINE) is not None, (
+        "docs/ARCHITECTURE_DECISIONS.md must record '## Decision 10:'."
+    )
+    assert re.search(r"Decision 08 \(Rejected\)", decisions_text) is not None, (
+        "docs/ARCHITECTURE_DECISIONS.md must preserve 'Decision 08 (Rejected)'."
+    )
+    assert "docs/executive_reports/" in arch_text, (
+        "docs/SYSTEM_ARCHITECTURE.md must note that 'docs/executive_reports/' is gitignored."
+    )
+
+    missing_code_symbols: list[str] = []
+    missing_doc_symbols: list[str] = []
+    for mod, symbol_name in MATCHING_CORE_SYMBOLS:
+        if not hasattr(mod, symbol_name):
+            missing_code_symbols.append(f"{mod.__name__}.{symbol_name}")
+        if re.search(rf"\b{re.escape(symbol_name)}\b", arch_text) is None:
+            missing_doc_symbols.append(symbol_name)
+
+    assert not missing_code_symbols, (
+        f"Expected Sprint 1 matching symbols missing from code: {missing_code_symbols}"
+    )
+    assert not missing_doc_symbols, (
+        f"Expected Sprint 1 matching symbols missing from SYSTEM_ARCHITECTURE.md: "
+        f"{missing_doc_symbols}"
+    )
+
+
+def test_active_english_docs_contain_no_persian_prose() -> None:
+    """Check (17): active living Markdown docs stay 100% English (0 Persian characters)."""
+    current_module = sys.modules[__name__]
+    violations: list[str] = []
+    for attr_name in ACTIVE_ENGLISH_DOC_ATTRS:
+        doc_path = getattr(current_module, attr_name)
+        assert isinstance(doc_path, Path) and doc_path.is_file(), (
+            f"Missing required doc for {attr_name}: {doc_path}"
+        )
+        text = doc_path.read_text(encoding="utf-8")
+        if _PERSIAN_CHAR_RE.search(text):
+            violations.append(doc_path.name)
+
+    assert not violations, (
+        f"Unexpected Persian character(s) found in active English docs: {violations}"
+    )
+
+
+def test_pii_scrubber_and_release_gate_decision_and_symbols_synced() -> None:
+    """Check (18): Decision 11, col_neuro_08 rejected floor, disjoint licenses & symbols sync."""
+    assert DECISIONS_PATH.is_file(), f"Missing {DECISIONS_PATH}"
+    assert SYSTEM_ARCH_PATH.is_file(), f"Missing {SYSTEM_ARCH_PATH}"
+
+    decisions_text = DECISIONS_PATH.read_text(encoding="utf-8")
+    arch_text = SYSTEM_ARCH_PATH.read_text(encoding="utf-8")
+
+    assert re.search(r"^## Decision 11:", decisions_text, re.MULTILINE) is not None, (
+        "docs/ARCHITECTURE_DECISIONS.md must record '## Decision 11:'."
+    )
+    assert "col_neuro_08" in decisions_text, (
+        "docs/ARCHITECTURE_DECISIONS.md must preserve the col_neuro_08 anti-regression note."
+    )
+
+    overlap = (
+        release_gate_mod.COMMERCIAL_ALLOWED_LICENSES & release_gate_mod.SANDBOX_ONLY_LICENSES
+    )
+    assert not overlap, (
+        f"COMMERCIAL_ALLOWED_LICENSES and SANDBOX_ONLY_LICENSES must be disjoint, got: {overlap}"
+    )
+
+    missing_code_symbols: list[str] = []
+    missing_doc_symbols: list[str] = []
+    for mod, symbol_name in PRE_PILOT_GUARD_SYMBOLS:
+        if not hasattr(mod, symbol_name):
+            missing_code_symbols.append(f"{mod.__name__}.{symbol_name}")
+        if re.search(rf"\b{re.escape(symbol_name)}\b", arch_text) is None:
+            missing_doc_symbols.append(symbol_name)
+
+    assert not missing_code_symbols, (
+        f"Expected Sprint 2 pre-pilot guard symbols missing from code: {missing_code_symbols}"
+    )
+    assert not missing_doc_symbols, (
+        f"Expected Sprint 2 pre-pilot guard symbols missing from SYSTEM_ARCHITECTURE.md: "
+        f"{missing_doc_symbols}"
     )
 
 
@@ -1286,3 +1432,118 @@ def test_mutation_proof_emergency_triage_scope_freeze_fails(
     fake_decisions.write_text("# Decisions\n", encoding="utf-8")
     with pytest.raises(AssertionError, match="Decision 09"):
         test_emergency_triage_scope_freeze_documented()
+
+
+def test_mutation_proof_gitignore_and_executive_reports_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (n): removing docs/executive_reports/ fails; local reports don't trip lint."""
+    fake_gitignore = tmp_path / ".gitignore"
+    monkeypatch.setattr(sys.modules[__name__], "GITIGNORE_PATH", fake_gitignore)
+    monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
+
+    # Positive control passes
+    fake_gitignore.write_text("\n".join(REQUIRED_GITIGNORE_RULES) + "\n", encoding="utf-8")
+    test_gitignore_protects_local_only_artifacts()
+
+    # Dropping docs/executive_reports/ must fail
+    fake_gitignore.write_text(
+        "\n".join(r for r in REQUIRED_GITIGNORE_RULES if r != "docs/executive_reports/") + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match=r"docs/executive_reports/"):
+        test_gitignore_protects_local_only_artifacts()
+
+    # Local gitignored files under docs/executive_reports/ must not cause naming false positives
+    exec_dir = tmp_path / "docs" / "executive_reports"
+    exec_dir.mkdir(parents=True, exist_ok=True)
+    (exec_dir / "phase_1_p0_executive_report.html").write_text("<html></html>\n", encoding="utf-8")
+    test_docs_follow_human_readable_naming_standard()
+
+
+def test_mutation_proof_decision_10_and_matching_symbol_drift_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (o): dropping Decision 10 or a core matching symbol fails check (16)."""
+    fake_decisions = tmp_path / "ARCHITECTURE_DECISIONS.md"
+    fake_arch = tmp_path / "SYSTEM_ARCHITECTURE.md"
+    monkeypatch.setattr(sys.modules[__name__], "DECISIONS_PATH", fake_decisions)
+    monkeypatch.setattr(sys.modules[__name__], "SYSTEM_ARCH_PATH", fake_arch)
+
+    valid_decisions = "## Decision 10: Local Matching\n- Decision 08 (Rejected)\n"
+    valid_arch = (
+        "docs/executive_reports/ LocalClinicalBridgeMatcher "
+        "infer_medication_specialty_clues blend_retrieval_scores apply_mmr_rerank "
+        "evaluate_confidence_gate\n"
+    )
+    fake_decisions.write_text(valid_decisions, encoding="utf-8")
+    fake_arch.write_text(valid_arch, encoding="utf-8")
+    test_colloquial_matching_decision_and_invariants_documented()
+
+    # Missing Decision 10 heading fails
+    fake_decisions.write_text(
+        "## Decision 09: Freeze\n- Decision 08 (Rejected)\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match="Decision 10"):
+        test_colloquial_matching_decision_and_invariants_documented()
+
+    # Missing documented core matching symbol fails
+    fake_decisions.write_text(valid_decisions, encoding="utf-8")
+    fake_arch.write_text(valid_arch.replace("apply_mmr_rerank", ""), encoding="utf-8")
+    with pytest.raises(AssertionError, match="apply_mmr_rerank"):
+        test_colloquial_matching_decision_and_invariants_documented()
+
+
+def test_mutation_proof_active_english_docs_reject_persian_chars(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (p): introducing Persian text into an active English doc fails check (17)."""
+    current_module = sys.modules[__name__]
+    created: dict[str, Path] = {}
+    for attr_name in ACTIVE_ENGLISH_DOC_ATTRS:
+        p = tmp_path / f"{attr_name.lower()}.md"
+        p.write_text("# Clean English Doc\n", encoding="utf-8")
+        monkeypatch.setattr(current_module, attr_name, p)
+        created[attr_name] = p
+
+    test_active_english_docs_contain_no_persian_prose()
+
+    created["SYSTEM_ARCH_PATH"].write_text("# Doc with \u0648\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="system_arch_path.md"):
+        test_active_english_docs_contain_no_persian_prose()
+
+
+def test_mutation_proof_decision_11_and_pre_pilot_symbol_drift_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (q): dropping Decision 11, col_neuro_08 note, or guard symbol fails (18)."""
+    fake_decisions = tmp_path / "ARCHITECTURE_DECISIONS.md"
+    fake_arch = tmp_path / "SYSTEM_ARCHITECTURE.md"
+    monkeypatch.setattr(sys.modules[__name__], "DECISIONS_PATH", fake_decisions)
+    monkeypatch.setattr(sys.modules[__name__], "SYSTEM_ARCH_PATH", fake_arch)
+
+    valid_decisions = "## Decision 11: PII & Release Gate\n- Rejected 0.45 floor (col_neuro_08)\n"
+    valid_arch = (
+        "scrub_patient_pii evaluate_commercial_release_readiness "
+        "filter_commercial_assets build_clinician_review_pack\n"
+    )
+    fake_decisions.write_text(valid_decisions, encoding="utf-8")
+    fake_arch.write_text(valid_arch, encoding="utf-8")
+    test_pii_scrubber_and_release_gate_decision_and_symbols_synced()
+
+    # Missing Decision 11 fails
+    fake_decisions.write_text("- Rejected 0.45 floor (col_neuro_08)\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="Decision 11"):
+        test_pii_scrubber_and_release_gate_decision_and_symbols_synced()
+
+    # Missing col_neuro_08 anti-regression note fails
+    fake_decisions.write_text("## Decision 11: PII & Release Gate\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="col_neuro_08"):
+        test_pii_scrubber_and_release_gate_decision_and_symbols_synced()
+
+    # Missing documented pre-pilot symbol fails
+    fake_decisions.write_text(valid_decisions, encoding="utf-8")
+    fake_arch.write_text(valid_arch.replace("scrub_patient_pii", ""), encoding="utf-8")
+    with pytest.raises(AssertionError, match="scrub_patient_pii"):
+        test_pii_scrubber_and_release_gate_decision_and_symbols_synced()

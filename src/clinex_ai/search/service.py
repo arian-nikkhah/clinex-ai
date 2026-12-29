@@ -15,6 +15,7 @@ import hashlib
 import logging
 import threading
 import time
+from collections.abc import Sequence
 from typing import Any
 
 from fastapi import BackgroundTasks
@@ -29,7 +30,12 @@ from clinex_ai.cache.redis_cache import (
 )
 from clinex_ai.db.models import Doctor, Specialty, TelemetryEvent
 from clinex_ai.etl.clinical_enrichment import ENRICHMENT_VERSION
-from clinex_ai.nlp.medication_engine import MedicationAwarenessEngine
+from clinex_ai.knowledge.bridges import BridgeMatchResult, LocalClinicalBridgeMatcher
+from clinex_ai.nlp.medication_engine import (
+    MedicationAwarenessEngine,
+    infer_medication_specialty_clues,
+)
+from clinex_ai.nlp.pii_scrubber import scrub_patient_pii
 from clinex_ai.nlp.spell_shield import GeneralSpellShield
 from clinex_ai.providers.base import LLMProvider
 from clinex_ai.schemas.clinical import DoctorClinicalEnrichment, LLMClinicalSignals
@@ -45,6 +51,9 @@ from clinex_ai.search.embedder import EmbedderProtocol
 from clinex_ai.search.ranking import (
     URGENT_ONLINE_QUALITY_FLOOR,
     HybridWeights,
+    apply_mmr_rerank,
+    blend_retrieval_scores,
+    clamp_unit,
     compute_hybrid_score,
 )
 from clinex_ai.search.sparse_encoders import (
@@ -64,6 +73,118 @@ logger = logging.getLogger("clinex_ai.search")
 _DEFAULT_GLOBAL_MEAN_RATING = 4.7
 _OUT_OF_DOMAIN_MAX_SCORE = 0.48
 _DEGRADED_SPARSE_URGENT_FLOOR = 0.30
+_MAX_LOCAL_SPARSE_EXPANSION_TERMS = 4
+_BRIDGE_CONFIDENCE_FLOOR = 0.28
+_BRIDGE_CONFIDENCE_SPAN = 0.32
+_DENSE_SPECIALTY_CALIBRATION_WEIGHT = 0.15
+_SPARSE_SPECIALTY_CALIBRATION_WEIGHT = 0.22
+_SPARSE_BRIDGE_FALLBACK_TOP_THRESHOLD = 0.72
+_SPARSE_BRIDGE_FALLBACK_MIN_HITS = 8
+_SPARSE_BRIDGE_FALLBACK_LIMIT = 60
+_PERSIAN_CHAR_RE_START = "\u0600"
+_PERSIAN_CHAR_RE_END = "\u06ff"
+
+
+def _top_specialty_slug(scores: dict[str, float]) -> str | None:
+    if not scores:
+        return None
+    return max(scores.items(), key=lambda item: (item[1], item[0]))[0]
+
+
+def _has_persian_chars(text: str) -> bool:
+    return any(_PERSIAN_CHAR_RE_START <= ch <= _PERSIAN_CHAR_RE_END for ch in text)
+
+
+def _combine_specialty_affinities(
+    bridge_priors: dict[str, float],
+    med_clues: dict[str, float],
+    *,
+    bridge_confidence: float = 1.0,
+) -> dict[str, float]:
+    """Dynamically fuse confidence-gated local bridge priors and ATC medication clues.
+
+    Bridge hits below ``_BRIDGE_CONFIDENCE_FLOOR`` (0.28) receive ``0.0`` scale so weak/noisy
+    bridge matches can never hijack strong dense embeddings (Decision 10 col_neuro_08 fix).
+    Above 0.28, scale ramps smoothly to 1.0 at 0.60. WHO ATC medication clues stay full strength.
+    """
+    conf = clamp_unit(bridge_confidence)
+    if conf < _BRIDGE_CONFIDENCE_FLOOR:
+        bridge_scale = 0.0
+    else:
+        bridge_scale = clamp_unit((conf - _BRIDGE_CONFIDENCE_FLOOR) / _BRIDGE_CONFIDENCE_SPAN)
+    combined: dict[str, float] = {}
+    for slug in set(bridge_priors) | set(med_clues):
+        b_val = clamp_unit(float(bridge_priors.get(slug, 0.0))) * bridge_scale
+        m_val = clamp_unit(float(med_clues.get(slug, 0.0)))
+        if b_val > 0.0 and m_val > 0.0:
+            # Medication ATC code corroborates or breaks psych/neuro/psychology ties cleanly.
+            combined[slug] = clamp_unit(0.55 * max(b_val, m_val) + 0.45 * m_val + 0.15 * b_val)
+        elif m_val > 0.0:
+            combined[slug] = m_val
+        elif b_val > 0.0:
+            combined[slug] = b_val
+    return combined
+
+
+def _apply_specialty_routing_calibration(
+    raw_scores: dict[int, float],
+    doctors_by_id: dict[int, Doctor],
+    specialty_affinities: dict[str, float],
+    *,
+    calibration_weight: float,
+    specialty_filter_active: bool,
+) -> dict[int, float]:
+    """Apply bounded, transparent specialty affinity calibration (Decision 05 safe)."""
+    if (
+        specialty_filter_active
+        or calibration_weight <= 0.0
+        or not specialty_affinities
+        or not raw_scores
+    ):
+        return dict(raw_scores)
+    calibrated: dict[int, float] = {}
+    for doc_id, base_score in raw_scores.items():
+        doc = doctors_by_id.get(doc_id)
+        if doc is None:
+            calibrated[doc_id] = base_score
+            continue
+        affinity = specialty_affinities.get(doc.specialty_slug, 0.0)
+        calibrated[doc_id] = clamp_unit(base_score + calibration_weight * affinity)
+    return calibrated
+
+
+def _build_local_rationale_terms(
+    effective_query: str,
+    bridge_result: BridgeMatchResult,
+) -> tuple[str, ...]:
+    """Collect normalized query + local bridge terms for evidence-prioritized rationale text."""
+    raw_terms: list[str] = []
+    for tok in effective_query.split():
+        cleaned = tok.strip(".,،؛:؟!()[]{}\"'«»|-_")
+        if len(cleaned) >= 3:
+            raw_terms.append(cleaned.lower())
+    for card in bridge_result.matched_cards:
+        if card.concept_fa:
+            raw_terms.append(card.concept_fa.lower())
+            for tok in card.concept_fa.split():
+                if len(tok) >= 3:
+                    raw_terms.append(tok.lower())
+    for term in bridge_result.expansion_terms:
+        low = term.strip().lower()
+        if len(low) >= 3:
+            raw_terms.append(low)
+    return tuple(dict.fromkeys(raw_terms))
+
+
+def _rationale_overlap_score(snippet: str, matched_terms: Sequence[str]) -> int:
+    if not matched_terms:
+        return 0
+    low = snippet.lower()
+    score = 0
+    for term in matched_terms:
+        if term in low:
+            score += 2 if " " in term or len(term) >= 5 else 1
+    return score
 
 
 def _shares_upstream_gateway(embedder: object, online_llm: object | None) -> bool:
@@ -85,27 +206,44 @@ def _hash_query_pii_free(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _build_profile_evidence_rationale(doc: Doctor) -> str:
-    """Build a strictly non-diagnostic rationale grounded ONLY in the doctor's profile."""
+def _build_profile_evidence_rationale(
+    doc: Doctor,
+    *,
+    matched_terms: Sequence[str] = (),
+) -> str:
+    """Build a strictly non-diagnostic rationale grounded ONLY in the doctor's profile.
+
+    Prioritizes profile fields (`subspecialties`, `clinical_focus`, `conditions_treated`,
+    `publications_summary`) that overlap with matched local bridge/query terms.
+    """
     spec_label = doc.specialty_name_fa or doc.specialty_slug
-    highlights: list[str] = []
+    candidates: list[str] = []
 
     if isinstance(doc.clinical_card_json, dict):
         try:
             enr = DoctorClinicalEnrichment.model_validate(doc.clinical_card_json)
-            highlights.extend(enr.clean_card.subspecialties[:2])
-            highlights.extend(enr.clean_card.clinical_focus[:2])
-            if enr.clean_card.publications_summary:
-                highlights.append(enr.clean_card.publications_summary[0])
+            candidates.extend(enr.clean_card.subspecialties[:4])
+            candidates.extend(enr.clean_card.clinical_focus[:4])
+            candidates.extend(enr.clean_card.conditions_treated[:4])
+            candidates.extend(enr.clean_card.publications_summary[:2])
         except Exception:  # noqa: BLE001
             pass
 
-    if not highlights and isinstance(doc.metadata_json, dict):
+    if not candidates and isinstance(doc.metadata_json, dict):
         subs = doc.metadata_json.get("subspecialties")
         if isinstance(subs, list):
-            highlights.extend(str(s) for s in subs[:2] if isinstance(s, str) and s.strip())
+            candidates.extend(str(s) for s in subs[:4] if isinstance(s, str) and s.strip())
 
-    deduped = list(dict.fromkeys(h for h in highlights if h))[:3]
+    deduped_candidates = list(dict.fromkeys(c.strip() for c in candidates if c and c.strip()))
+    if matched_terms and deduped_candidates:
+        ranked = sorted(
+            enumerate(deduped_candidates),
+            key=lambda pair: (-_rationale_overlap_score(pair[1], matched_terms), pair[0]),
+        )
+        deduped = [text for _, text in ranked[:3]]
+    else:
+        deduped = deduped_candidates[:3]
+
     if deduped:
         return f"حوزه ثبت‌شده در پروفایل پزشک ({spec_label}): " + "، ".join(deduped)
     return f"تخصص ثبت‌شده در پروفایل پزشک: {spec_label}"
@@ -137,6 +275,11 @@ class HybridDoctorSearchService:
         telemetry_enabled: bool = True,
         enrichment_version: str = ENRICHMENT_VERSION,
         async_vector_store: AsyncQdrantVectorStore | None = None,
+        local_bridge_matcher: LocalClinicalBridgeMatcher | None = None,
+        mmr_lambda: float = 0.80,
+        specialty_calibration_weight: float | None = None,
+        dense_specialty_calibration_weight: float = _DENSE_SPECIALTY_CALIBRATION_WEIGHT,
+        sparse_specialty_calibration_weight: float = _SPARSE_SPECIALTY_CALIBRATION_WEIGHT,
     ) -> None:
         self._vector_store = vector_store
         if async_vector_store is not None:
@@ -173,6 +316,19 @@ class HybridDoctorSearchService:
         self._llm_ttl = cache_llm_ttl_seconds
         self._telemetry_enabled = telemetry_enabled
         self._enrichment_version = enrichment_version
+        self._local_bridge_matcher = (
+            local_bridge_matcher
+            if local_bridge_matcher is not None
+            else LocalClinicalBridgeMatcher()
+        )
+        self._mmr_lambda = clamp_unit(mmr_lambda)
+        self._specialty_calibration_weight_override: float | None = (
+            max(0.0, min(0.35, specialty_calibration_weight))
+            if specialty_calibration_weight is not None
+            else None
+        )
+        self._dense_calibration_weight = max(0.0, min(0.35, dense_specialty_calibration_weight))
+        self._sparse_calibration_weight = max(0.0, min(0.35, sparse_specialty_calibration_weight))
 
     @property
     def alias_target(self) -> str:
@@ -223,6 +379,41 @@ class HybridDoctorSearchService:
             self._cached_mean_at = time.monotonic()
         return resolved
 
+    def _build_local_bridge_expansion_query(
+        self,
+        *,
+        effective_query: str,
+        bridge_result: BridgeMatchResult,
+        det_signals: LLMClinicalSignals,
+        protected_entities: tuple[str, ...],
+    ) -> str | None:
+        """Build a concise Persian-only bridge query for separate 0.70/0.30 blended retrieval.
+
+        Keeping base retrieval clean prevents diluting exact patient words (meds, symptoms) and
+        prevents long English mechanism phrases from biasing BM25/phonetic n-gram scores toward
+        verbose bios.
+        """
+        persian_terms: list[str] = []
+        if bridge_result.matched_cards:
+            top_card = bridge_result.matched_cards[0]
+            if top_card.concept_fa and _has_persian_chars(top_card.concept_fa):
+                persian_terms.append(top_card.concept_fa)
+        for term in bridge_result.expansion_terms:
+            if _has_persian_chars(term) and len(term) <= 45:
+                persian_terms.append(term)
+            if len(persian_terms) >= _MAX_LOCAL_SPARSE_EXPANSION_TERMS:
+                break
+        for term in det_signals.clinical_expansion_terms[:2]:
+            if _has_persian_chars(term):
+                persian_terms.append(term)
+        extra_terms = list(dict.fromkeys(persian_terms))[:_MAX_LOCAL_SPARSE_EXPANSION_TERMS]
+        if not extra_terms:
+            return None
+        candidate = f"{effective_query} " + " ".join(extra_terms)
+        if self._spell_shield.validate_rewrite_preserves_entities(candidate, protected_entities):
+            return candidate
+        return None
+
     def _retrieve_hits(
         self,
         *,
@@ -231,14 +422,16 @@ class HybridDoctorSearchService:
         limit: int,
         specialty_slug: str | None,
         expanded_vector: list[float] | None = None,
+        sparse_query_text: str | None = None,
     ) -> dict[int, float]:
         assert isinstance(self._vector_store, QdrantVectorStore)
         target_col = self._doctors_alias
+        sparse_text = sparse_query_text if sparse_query_text is not None else query_text
         if self._vector_store.is_hybrid_collection(target_col):
             hits = self._vector_store.search_hybrid(
                 query_vector=query_vector,
-                bm25_sparse=encode_persian_bm25_sparse(query_text),
-                phonetic_sparse=encode_phonetic_ngram_sparse(query_text),
+                bm25_sparse=encode_persian_bm25_sparse(sparse_text),
+                phonetic_sparse=encode_phonetic_ngram_sparse(sparse_text),
                 expanded_query_vector=expanded_vector,
                 limit=limit,
                 specialty_slug=specialty_slug,
@@ -278,13 +471,15 @@ class HybridDoctorSearchService:
         limit: int,
         specialty_slug: str | None,
         expanded_vector: list[float] | None = None,
+        sparse_query_text: str | None = None,
     ) -> dict[int, float]:
         target_col = self._doctors_alias
+        sparse_text = sparse_query_text if sparse_query_text is not None else query_text
         if await self._async_vector_store.is_hybrid_collection(target_col):
             hits = await self._async_vector_store.search_hybrid(
                 query_vector=query_vector,
-                bm25_sparse=encode_persian_bm25_sparse(query_text),
-                phonetic_sparse=encode_phonetic_ngram_sparse(query_text),
+                bm25_sparse=encode_persian_bm25_sparse(sparse_text),
+                phonetic_sparse=encode_phonetic_ngram_sparse(sparse_text),
                 expanded_query_vector=expanded_vector,
                 limit=limit,
                 specialty_slug=specialty_slug,
@@ -330,6 +525,8 @@ class HybridDoctorSearchService:
         degraded_mode: bool,
         degraded_reason: str | None,
         cache_status: dict[str, bool],
+        specialty_affinities: dict[str, float] | None = None,
+        rationale_terms: Sequence[str] = (),
     ) -> DoctorSemanticSearchResponse:
         best_score = max(hit_scores.values()) if hit_scores else 0.0
         if (
@@ -374,6 +571,28 @@ class HybridDoctorSearchService:
                 items=[],
             )
 
+        calibration_weight = (
+            self._specialty_calibration_weight_override
+            if self._specialty_calibration_weight_override is not None
+            else (
+                self._sparse_calibration_weight
+                if degraded_mode
+                else self._dense_calibration_weight
+            )
+        )
+        calibrated_scores = _apply_specialty_routing_calibration(
+            hit_scores,
+            doctors_by_id,
+            specialty_affinities or {},
+            calibration_weight=calibration_weight,
+            specialty_filter_active=request.specialty_slug is not None,
+        )
+        urgent_floor = (
+            _DEGRADED_SPARSE_URGENT_FLOOR
+            if degraded_mode
+            else URGENT_ONLINE_QUALITY_FLOOR
+        )
+
         scored_candidates: list[tuple[ScoreBreakdown, Doctor]] = []
         for doc in doctors_by_id.values():
             if request.specialty_slug is not None and doc.specialty_slug != request.specialty_slug:
@@ -383,13 +602,8 @@ class HybridDoctorSearchService:
             if request.available_only and not doc.is_available:
                 continue
 
-            urgent_floor = (
-                _DEGRADED_SPARSE_URGENT_FLOOR
-                if degraded_mode
-                else URGENT_ONLINE_QUALITY_FLOOR
-            )
             scores = compute_hybrid_score(
-                semantic_similarity=hit_scores[doc.id],
+                semantic_similarity=calibrated_scores[doc.id],
                 rating=doc.rating,
                 review_count=doc.review_count,
                 is_available=doc.is_available,
@@ -412,13 +626,22 @@ class HybridDoctorSearchService:
                 pair[1].id,
             )
         )
+        reranked_candidates = apply_mmr_rerank(
+            scored_candidates,
+            limit=request.limit,
+            lambda_mult=self._mmr_lambda,
+            online_priority_flipped=triage_decision.online_priority_flipped,
+            urgent_quality_floor=urgent_floor,
+        )
         top_items = [
             DoctorSearchMatch(
                 doctor=DoctorPublic.model_validate(doc),
                 scores=scores,
-                match_rationale_fa=_build_profile_evidence_rationale(doc),
+                match_rationale_fa=_build_profile_evidence_rationale(
+                    doc, matched_terms=rationale_terms
+                ),
             )
-            for scores, doc in scored_candidates[: request.limit]
+            for scores, doc in reranked_candidates
         ]
         return DoctorSemanticSearchResponse(
             query=request.query,
@@ -552,9 +775,27 @@ class HybridDoctorSearchService:
                 raise SpecialtyNotFoundError(f"Specialty '{request.specialty_slug}' was not found.")
 
         med_result = self._med_engine.scan(request.query)
+        med_specialty_clues = infer_medication_specialty_clues(med_result)
         spell_result = self._spell_shield.normalize_query(request.query)
         effective_query = spell_result.corrected_text
+        pii_scrub_result = scrub_patient_pii(effective_query)
+        scrubbed_query = (
+            pii_scrub_result.scrubbed_text if pii_scrub_result.pii_detected else effective_query
+        )
+        bridge_result = self._local_bridge_matcher.match(effective_query)
         det_signals = extract_deterministic_signals(effective_query)
+        bridge_expansion_query = self._build_local_bridge_expansion_query(
+            effective_query=effective_query,
+            bridge_result=bridge_result,
+            det_signals=det_signals,
+            protected_entities=spell_result.protected_entities,
+        )
+        specialty_affinities = _combine_specialty_affinities(
+            bridge_result.specialty_prior_scores,
+            med_specialty_clues,
+            bridge_confidence=bridge_result.top_score,
+        )
+        rationale_terms = _build_local_rationale_terms(effective_query, bridge_result)
         candidate_limit = max(request.limit * 10, 120)
 
         fail_open_triggered = False
@@ -563,13 +804,14 @@ class HybridDoctorSearchService:
         query_vector: list[float] | None = None
 
         try:
-            query_vector = self._embedder.embed_query(effective_query, already_cleaned=True)
+            query_vector = self._embedder.embed_query(scrubbed_query, already_cleaned=True)
             hit_scores = self._retrieve_hits(
                 query_text=effective_query,
                 query_vector=query_vector,
                 limit=candidate_limit,
                 specialty_slug=request.specialty_slug,
             )
+            base_hit_scores = dict(hit_scores)
         except Exception as exc:  # noqa: BLE001 — P0-03 primary Fail-Open
             logger.warning(
                 "Primary embedding failed; falling back to sparse: %s",
@@ -583,8 +825,27 @@ class HybridDoctorSearchService:
                 limit=candidate_limit,
                 specialty_slug=request.specialty_slug,
             )
+            base_hit_scores = dict(hit_scores)
+            base_top = max(base_hit_scores.values()) if base_hit_scores else 0.0
+            if bridge_expansion_query is not None and (
+                base_top < _SPARSE_BRIDGE_FALLBACK_TOP_THRESHOLD
+                or len(hit_scores) < _SPARSE_BRIDGE_FALLBACK_MIN_HITS
+            ):
+                bridge_hits = self._retrieve_sparse_fallback(
+                    query_text=bridge_expansion_query,
+                    limit=min(candidate_limit, _SPARSE_BRIDGE_FALLBACK_LIMIT),
+                    specialty_slug=request.specialty_slug,
+                )
+                for did, sc in bridge_hits.items():
+                    hit_scores[did] = blend_retrieval_scores(
+                        hit_scores.get(did),
+                        sc,
+                        base_weight=0.70,
+                        expansion_weight=0.30,
+                        expanded_only_weight=0.50,
+                    )
 
-        initial_top_score = max(hit_scores.values()) if hit_scores else 0.0
+        initial_top_score = max(base_hit_scores.values()) if base_hit_scores else 0.0
         doctors_by_id: dict[int, Doctor] = {}
         specialty_top_scores: dict[str, float] = {}
         if hit_scores:
@@ -595,9 +856,10 @@ class HybridDoctorSearchService:
             )
             for doc in fetched_docs:
                 doctors_by_id[doc.id] = doc
-                sc = hit_scores[doc.id]
-                if sc > specialty_top_scores.get(doc.specialty_slug, 0.0):
-                    specialty_top_scores[doc.specialty_slug] = sc
+                if doc.id in base_hit_scores:
+                    sc = base_hit_scores[doc.id]
+                    if sc > specialty_top_scores.get(doc.specialty_slug, 0.0):
+                        specialty_top_scores[doc.specialty_slug] = sc
 
         gate_result = evaluate_confidence_gate(
             query_text=effective_query,
@@ -607,19 +869,25 @@ class HybridDoctorSearchService:
             deterministic_signals=det_signals,
             min_score_threshold=self._gate_min_score,
             specialty_margin_threshold=self._gate_specialty_margin,
+            local_bridge_confidence=bridge_result.top_score,
+            local_bridge_specialty_margin=bridge_result.specialty_margin,
+            has_medication_specialty_clue=bool(med_specialty_clues),
+            top1_specialty=_top_specialty_slug(specialty_top_scores),
+            local_bridge_top_specialty=_top_specialty_slug(bridge_result.specialty_prior_scores),
+            medication_top_specialty=_top_specialty_slug(med_specialty_clues),
         )
 
         active_signals = det_signals
         if gate_result.escalate_to_llm and self._online_llm is not None:
             active_signals, llm_fo = extract_signals_with_llm(
-                effective_query,
+                scrubbed_query,
                 self._online_llm,
                 timeout_seconds=self._online_llm_timeout,
             )
             fail_open_triggered = fail_open_triggered or llm_fo
 
         if active_signals.clinical_expansion_terms and hit_scores and query_vector is not None:
-            expansion_text = f"{effective_query} | " + " ".join(
+            expansion_text = f"{scrubbed_query} | " + " ".join(
                 active_signals.clinical_expansion_terms
             )
             if self._spell_shield.validate_rewrite_preserves_entities(
@@ -629,14 +897,14 @@ class HybridDoctorSearchService:
                     expanded_vec = self._embedder.embed_query(expansion_text, already_cleaned=True)
                     expanded_hits = self._retrieve_hits(
                         query_text=expansion_text,
+                        sparse_query_text=bridge_expansion_query or effective_query,
                         query_vector=query_vector,
                         expanded_vector=expanded_vec,
                         limit=candidate_limit,
                         specialty_slug=request.specialty_slug,
                     )
                     for did, sc in expanded_hits.items():
-                        if sc > hit_scores.get(did, 0.0):
-                            hit_scores[did] = sc
+                        hit_scores[did] = blend_retrieval_scores(hit_scores.get(did), sc)
                     missing_ids = [did for did in hit_scores if did not in doctors_by_id]
                     if missing_ids:
                         extra_docs = (
@@ -670,6 +938,8 @@ class HybridDoctorSearchService:
             degraded_mode=degraded_mode,
             degraded_reason=degraded_reason,
             cache_status={"embedding_hit": False, "llm_hit": False},
+            specialty_affinities=specialty_affinities,
+            rationale_terms=rationale_terms,
         )
 
     async def asearch(
@@ -702,6 +972,7 @@ class HybridDoctorSearchService:
 
         t0 = time.perf_counter()
         med_result = self._med_engine.scan(request.query)
+        med_specialty_clues = infer_medication_specialty_clues(med_result)
         stages["med_scan_ms"] = (time.perf_counter() - t0) * 1000
 
         t0 = time.perf_counter()
@@ -710,8 +981,32 @@ class HybridDoctorSearchService:
         stages["spell_shield_ms"] = (time.perf_counter() - t0) * 1000
 
         t0 = time.perf_counter()
+        pii_scrub_result = scrub_patient_pii(effective_query)
+        scrubbed_query = (
+            pii_scrub_result.scrubbed_text if pii_scrub_result.pii_detected else effective_query
+        )
+        stages["pii_scrub_ms"] = (time.perf_counter() - t0) * 1000
+
+        t0 = time.perf_counter()
+        bridge_result = self._local_bridge_matcher.match(effective_query)
+        stages["local_bridge_ms"] = (time.perf_counter() - t0) * 1000
+
+        t0 = time.perf_counter()
         det_signals = extract_deterministic_signals(effective_query)
         stages["det_signals_ms"] = (time.perf_counter() - t0) * 1000
+
+        bridge_expansion_query = self._build_local_bridge_expansion_query(
+            effective_query=effective_query,
+            bridge_result=bridge_result,
+            det_signals=det_signals,
+            protected_entities=spell_result.protected_entities,
+        )
+        specialty_affinities = _combine_specialty_affinities(
+            bridge_result.specialty_prior_scores,
+            med_specialty_clues,
+            bridge_confidence=bridge_result.top_score,
+        )
+        rationale_terms = _build_local_rationale_terms(effective_query, bridge_result)
 
         candidate_limit = max(request.limit * 10, 120)
         fail_open_triggered = False
@@ -723,7 +1018,7 @@ class HybridDoctorSearchService:
 
         emb_key = build_versioned_cache_key(
             namespace="emb",
-            normalized_query=effective_query,
+            normalized_query=scrubbed_query,
             model_name=self._embedder.model_name,
             alias_target=self._alias_target,
             enrichment_version=self._enrichment_version,
@@ -737,9 +1032,9 @@ class HybridDoctorSearchService:
             else:
                 aembed = getattr(self._embedder, "aembed_query", None)
                 if callable(aembed):
-                    query_vector = await aembed(effective_query, already_cleaned=True)
+                    query_vector = await aembed(scrubbed_query, already_cleaned=True)
                 else:
-                    query_vector = self._embedder.embed_query(effective_query, already_cleaned=True)
+                    query_vector = self._embedder.embed_query(scrubbed_query, already_cleaned=True)
                 await self._cache.aset_embedding(
                     emb_key, query_vector, ttl_seconds=self._emb_ttl
                 )
@@ -752,6 +1047,7 @@ class HybridDoctorSearchService:
                 limit=candidate_limit,
                 specialty_slug=request.specialty_slug,
             )
+            base_hit_scores = dict(hit_scores)
             stages["qdrant_primary_ms"] = (time.perf_counter() - t_qd) * 1000
         except Exception as exc:  # noqa: BLE001 — P0-03 primary Fail-Open
             stages["embed_primary_ms"] = (time.perf_counter() - t0) * 1000
@@ -769,11 +1065,30 @@ class HybridDoctorSearchService:
                 limit=candidate_limit,
                 specialty_slug=request.specialty_slug,
             )
+            base_hit_scores = dict(hit_scores)
+            base_top = max(base_hit_scores.values()) if base_hit_scores else 0.0
+            if bridge_expansion_query is not None and (
+                base_top < _SPARSE_BRIDGE_FALLBACK_TOP_THRESHOLD
+                or len(hit_scores) < _SPARSE_BRIDGE_FALLBACK_MIN_HITS
+            ):
+                bridge_hits = await self._aretrieve_sparse_fallback(
+                    query_text=bridge_expansion_query,
+                    limit=min(candidate_limit, _SPARSE_BRIDGE_FALLBACK_LIMIT),
+                    specialty_slug=request.specialty_slug,
+                )
+                for did, sc in bridge_hits.items():
+                    hit_scores[did] = blend_retrieval_scores(
+                        hit_scores.get(did),
+                        sc,
+                        base_weight=0.70,
+                        expansion_weight=0.30,
+                        expanded_only_weight=0.50,
+                    )
             stages["qdrant_sparse_fallback_ms"] = (time.perf_counter() - t_qd) * 1000
 
         # Live SQL fetch (ALWAYS uncached for real-time is_online / is_available / rating)
         t0 = time.perf_counter()
-        initial_top_score = max(hit_scores.values()) if hit_scores else 0.0
+        initial_top_score = max(base_hit_scores.values()) if base_hit_scores else 0.0
         doctors_by_id: dict[int, Doctor] = {}
         specialty_top_scores: dict[str, float] = {}
         if hit_scores:
@@ -784,9 +1099,10 @@ class HybridDoctorSearchService:
             )
             for doc in fetched_docs:
                 doctors_by_id[doc.id] = doc
-                sc = hit_scores[doc.id]
-                if sc > specialty_top_scores.get(doc.specialty_slug, 0.0):
-                    specialty_top_scores[doc.specialty_slug] = sc
+                if doc.id in base_hit_scores:
+                    sc = base_hit_scores[doc.id]
+                    if sc > specialty_top_scores.get(doc.specialty_slug, 0.0):
+                        specialty_top_scores[doc.specialty_slug] = sc
         stages["sql_fetch_live_ms"] = (time.perf_counter() - t0) * 1000
 
         gate_result = evaluate_confidence_gate(
@@ -797,6 +1113,12 @@ class HybridDoctorSearchService:
             deterministic_signals=det_signals,
             min_score_threshold=self._gate_min_score,
             specialty_margin_threshold=self._gate_specialty_margin,
+            local_bridge_confidence=bridge_result.top_score,
+            local_bridge_specialty_margin=bridge_result.specialty_margin,
+            has_medication_specialty_clue=bool(med_specialty_clues),
+            top1_specialty=_top_specialty_slug(specialty_top_scores),
+            local_bridge_top_specialty=_top_specialty_slug(bridge_result.specialty_prior_scores),
+            medication_top_specialty=_top_specialty_slug(med_specialty_clues),
         )
 
         active_signals: LLMClinicalSignals = det_signals
@@ -816,7 +1138,7 @@ class HybridDoctorSearchService:
                 t0 = time.perf_counter()
                 llm_key = build_versioned_cache_key(
                     namespace="llm",
-                    normalized_query=effective_query,
+                    normalized_query=scrubbed_query,
                     model_name=self._online_llm.model_name,
                     alias_target=self._alias_target,
                     enrichment_version=self._enrichment_version,
@@ -830,7 +1152,7 @@ class HybridDoctorSearchService:
                         cached_sig = None
                 if cached_sig is None:
                     active_signals, llm_fo = await aextract_signals_with_llm(
-                        effective_query,
+                        scrubbed_query,
                         self._online_llm,
                         timeout_seconds=self._online_llm_timeout,
                     )
@@ -842,7 +1164,7 @@ class HybridDoctorSearchService:
                 stages["online_llm_ms"] = (time.perf_counter() - t0) * 1000
 
         if active_signals.clinical_expansion_terms and hit_scores and query_vector is not None:
-            expansion_text = f"{effective_query} | " + " ".join(
+            expansion_text = f"{scrubbed_query} | " + " ".join(
                 active_signals.clinical_expansion_terms
             )
             if self._spell_shield.validate_rewrite_preserves_entities(
@@ -871,14 +1193,14 @@ class HybridDoctorSearchService:
                         )
                     expanded_hits = await self._aretrieve_hits(
                         query_text=expansion_text,
+                        sparse_query_text=bridge_expansion_query or effective_query,
                         query_vector=query_vector,
                         expanded_vector=expanded_vec,
                         limit=candidate_limit,
                         specialty_slug=request.specialty_slug,
                     )
                     for did, sc in expanded_hits.items():
-                        if sc > hit_scores.get(did, 0.0):
-                            hit_scores[did] = sc
+                        hit_scores[did] = blend_retrieval_scores(hit_scores.get(did), sc)
                     missing_ids = [did for did in hit_scores if did not in doctors_by_id]
                     if missing_ids:
                         extra_docs = (
@@ -917,6 +1239,8 @@ class HybridDoctorSearchService:
                 "embedding_hit": emb_cache_hit,
                 "llm_hit": llm_cache_hit,
             },
+            specialty_affinities=specialty_affinities,
+            rationale_terms=rationale_terms,
         )
         stages["rank_serialize_ms"] = (time.perf_counter() - t0) * 1000
         total_ms = (time.perf_counter() - t_start) * 1000

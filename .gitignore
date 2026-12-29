@@ -37,3 +37,6 @@ data/raw_sources/
 
 # Personal Persian engineering guide (local-only, never committed)
 docs/PERSONAL_GUIDE_FA.md
+
+# Local interactive HTML executive reports (local-only, never committed)
+docs/executive_reports/

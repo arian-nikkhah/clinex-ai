@@ -487,6 +487,588 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
         )
         self.assertIn("بیشترین همبستگی", result.disclaimer.message_fa)
 
+    def test_calibrated_blending_resolves_unweighted_max(self) -> None:
+        from clinex_ai.search.ranking import blend_retrieval_scores
+        from clinex_ai.search.vector_store import _blend_dual_dense_cosines
+
+        # Both base and expanded present -> 0.70 * base + 0.30 * expanded
+        blended = blend_retrieval_scores(0.80, 0.40)
+        self.assertAlmostEqual(blended, 0.68, places=4)
+
+        # Base-only preserved so exact hits aren't penalized when outside expansion window
+        self.assertAlmostEqual(blend_retrieval_scores(0.85, None), 0.85, places=4)
+
+        # Expanded-only weighted lower so noisy expansion cannot beat strong base hit
+        exp_only = blend_retrieval_scores(None, 0.90)
+        self.assertAlmostEqual(exp_only, 0.54, places=4)
+        self.assertLess(exp_only, 0.85)
+        self.assertGreater(exp_only, 0.40)
+
+        # Dual dense cosine blending: 0.70 * max + 0.30 * min
+        self.assertAlmostEqual(
+            _blend_dual_dense_cosines(0.90, 0.50, has_bio=True, has_br=True),
+            0.78,
+            places=4,
+        )
+        self.assertAlmostEqual(
+            _blend_dual_dense_cosines(0.50, 0.90, has_bio=True, has_br=True),
+            0.78,
+            places=4,
+        )
+        # Missing one leg falls back to the present leg
+        self.assertAlmostEqual(
+            _blend_dual_dense_cosines(0.82, 0.0, has_bio=True, has_br=False),
+            0.82,
+            places=4,
+        )
+
+    def test_mmr_rerank_balances_diversity_and_preserves_urgent_online_tier(self) -> None:
+        from types import SimpleNamespace
+
+        from clinex_ai.search.ranking import ScoreBreakdown, apply_mmr_rerank
+
+        d1 = SimpleNamespace(
+            id=1,
+            is_online=False,
+            specialty_slug="neurology",
+            clinical_card_json={
+                "clean_card": {
+                    "subspecialties": ["سردرد میگرنی"],
+                    "clinical_focus": ["میگرن مزمن و درمان سردرد"],
+                    "conditions_treated": [],
+                }
+            },
+        )
+        d2 = SimpleNamespace(
+            id=2,
+            is_online=False,
+            specialty_slug="neurology",
+            clinical_card_json={
+                "clean_card": {
+                    "subspecialties": ["سردرد میگرنی"],
+                    "clinical_focus": ["میگرن مزمن و درمان سردرد"],
+                    "conditions_treated": [],
+                }
+            },
+        )
+        d3 = SimpleNamespace(
+            id=3,
+            is_online=False,
+            specialty_slug="neurology",
+            clinical_card_json={
+                "clean_card": {
+                    "subspecialties": ["سرگیجه و تعادل"],
+                    "clinical_focus": ["اختلالات وستیبولار و نورولوژی"],
+                    "conditions_treated": [],
+                }
+            },
+        )
+        candidates = [
+            (
+                ScoreBreakdown(
+                    semantic_score=0.90, rating_score=0.9, availability_score=1.0, hybrid_score=0.90
+                ),
+                d1,
+            ),
+            (
+                ScoreBreakdown(
+                    semantic_score=0.88, rating_score=0.9, availability_score=1.0, hybrid_score=0.88
+                ),
+                d2,
+            ),
+            (
+                ScoreBreakdown(
+                    semantic_score=0.86, rating_score=0.9, availability_score=1.0, hybrid_score=0.86
+                ),
+                d3,
+            ),
+        ]
+        reranked = apply_mmr_rerank(candidates, limit=3, lambda_mult=0.75)
+        # Rank #1 stays highest relevance; Rank #2 favors distinct focus profile over duplicate bio
+        self.assertEqual([doc.id for _, doc in reranked], [1, 3, 2])
+
+        # Urgent online priority flip tiering: qualified online MUST stay above offline
+        d_offline_high = SimpleNamespace(
+            id=10, is_online=False, specialty_slug="neurology", bio="میگرن شدید"
+        )
+        d_online_mid = SimpleNamespace(
+            id=11, is_online=True, specialty_slug="neurology", bio="میگرن شدید"
+        )
+        d_online_low = SimpleNamespace(
+            id=12, is_online=True, specialty_slug="psychology", bio="مشاوره خانواده"
+        )
+        urgent_cands = [
+            (
+                ScoreBreakdown(
+                    semantic_score=0.70, rating_score=0.9, availability_score=1.0, hybrid_score=0.81
+                ),
+                d_online_mid,
+            ),
+            (
+                ScoreBreakdown(
+                    semantic_score=0.90, rating_score=0.9, availability_score=0.0, hybrid_score=0.59
+                ),
+                d_offline_high,
+            ),
+            (
+                ScoreBreakdown(
+                    semantic_score=0.35, rating_score=0.9, availability_score=1.0, hybrid_score=0.23
+                ),
+                d_online_low,
+            ),
+        ]
+        urgent_out = apply_mmr_rerank(
+            urgent_cands,
+            limit=3,
+            lambda_mult=0.60,
+            online_priority_flipped=True,
+            urgent_quality_floor=0.50,
+        )
+        self.assertEqual([doc.id for _, doc in urgent_out], [11, 10, 12])
+
+    def test_confidence_gate_calibration_and_safety_invariants(self) -> None:
+        from clinex_ai.schemas.clinical import LLMClinicalSignals, MedicationCheckResult
+        from clinex_ai.search.confidence_gate import evaluate_confidence_gate
+
+        empty_med = MedicationCheckResult(mentions=[], has_ambiguous_medication=False)
+        story_sig = LLMClinicalSignals(complaint_domain="mixed", multi_complaint=True)
+
+        # Backward compatible: without bridge/med params, multi_complaint still escalates
+        legacy_gate = evaluate_confidence_gate(
+            query_text="سردرد و تهوع و حساسیت به نور",
+            initial_top_score=0.72,
+            specialty_top_scores={"neurology": 0.72, "psychiatry": 0.69},
+            medication_check=empty_med,
+            deterministic_signals=story_sig,
+        )
+        self.assertTrue(legacy_gate.escalate_to_llm)
+        self.assertIn("multi_complaint_or_negation", legacy_gate.triggered_conditions)
+        self.assertIn("specialty_ambiguity_tie", legacy_gate.triggered_conditions)
+
+        # Calibrated: clear local bridge resolves both storytelling "و" and tight raw tie
+        resolved_gate = evaluate_confidence_gate(
+            query_text="سردرد و تهوع و حساسیت به نور",
+            initial_top_score=0.72,
+            specialty_top_scores={"neurology": 0.72, "psychiatry": 0.69},
+            medication_check=empty_med,
+            deterministic_signals=story_sig,
+            local_bridge_confidence=0.62,
+            local_bridge_specialty_margin=0.40,
+            has_medication_specialty_clue=False,
+        )
+        self.assertFalse(resolved_gate.escalate_to_llm)
+        self.assertEqual(resolved_gate.triggered_conditions, [])
+
+        # NEVER suppress escalation for negation, red flags, hyperbole, ambiguous med, or low score
+        neg_gate = evaluate_confidence_gate(
+            query_text="میگرن ندارم ولی سرم تیر میکشه",
+            initial_top_score=0.80,
+            specialty_top_scores={"neurology": 0.80, "psychiatry": 0.40},
+            medication_check=empty_med,
+            deterministic_signals=story_sig,
+            local_bridge_confidence=0.85,
+            local_bridge_specialty_margin=0.50,
+            has_medication_specialty_clue=True,
+        )
+        self.assertTrue(neg_gate.escalate_to_llm)
+        self.assertIn("multi_complaint_or_negation", neg_gate.triggered_conditions)
+
+        ambig_med = MedicationCheckResult(mentions=[], has_ambiguous_medication=True)
+        med_gate = evaluate_confidence_gate(
+            query_text="قرص مصرف میکنم",
+            initial_top_score=0.80,
+            specialty_top_scores={"psychiatry": 0.80, "neurology": 0.40},
+            medication_check=ambig_med,
+            deterministic_signals=LLMClinicalSignals(complaint_domain="psychiatry"),
+            local_bridge_confidence=0.85,
+            local_bridge_specialty_margin=0.50,
+            has_medication_specialty_clue=True,
+        )
+        self.assertTrue(med_gate.escalate_to_llm)
+        self.assertIn("ambiguous_medication", med_gate.triggered_conditions)
+
+        hyper_gate = evaluate_confidence_gate(
+            query_text="از سردرد دارم میمیرم",
+            initial_top_score=0.80,
+            specialty_top_scores={"neurology": 0.80, "psychiatry": 0.40},
+            medication_check=empty_med,
+            deterministic_signals=LLMClinicalSignals(
+                complaint_domain="neurology", is_persian_colloquial_hyperbole=True
+            ),
+            local_bridge_confidence=0.85,
+            local_bridge_specialty_margin=0.50,
+        )
+        self.assertTrue(hyper_gate.escalate_to_llm)
+        self.assertIn("soft_warning_level1", hyper_gate.triggered_conditions)
+
+        low_gate = evaluate_confidence_gate(
+            query_text="حالم خوب نیست",
+            initial_top_score=0.32,
+            specialty_top_scores={"psychology": 0.32},
+            medication_check=empty_med,
+            deterministic_signals=LLMClinicalSignals(complaint_domain="mixed"),
+            local_bridge_confidence=0.85,
+            local_bridge_specialty_margin=0.50,
+        )
+        self.assertTrue(low_gate.escalate_to_llm)
+        self.assertIn("low_initial_score", low_gate.triggered_conditions)
+
+    def test_profile_evidence_rationale_prioritizes_matching_fields(self) -> None:
+        from clinex_ai.search.service import _build_profile_evidence_rationale
+
+        with self.SessionLocal() as db:
+            doc = db.query(Doctor).filter(Doctor.external_id == "n-high").one()
+            doc.clinical_card_json = {
+                "doctor_id": doc.id,
+                "clean_card": {
+                    "specialty_slug": "neurology",
+                    "subspecialties": ["نوار مغز و صرع", "سردرد"],
+                    "clinical_focus": ["بیماری‌های حرکتی", "درمان میگرن مزمن"],
+                    "conditions_treated": ["سرگیجه وضعیتی"],
+                    "publications_summary": ["پژوهش در سردردهای عروقی"],
+                },
+                "clinical_bio_clean": "متخصص مغز و اعصاب و درمان سردرد و سرگیجه.",
+            }
+            rationale = _build_profile_evidence_rationale(
+                doc, matched_terms=("سرگیجه", "میگرن")
+            )
+        self.assertTrue(rationale.startswith("حوزه ثبت‌شده در پروفایل پزشک"))
+        self.assertIn("سرگیجه وضعیتی", rationale)
+        self.assertIn("درمان میگرن مزمن", rationale)
+        self.assertNotIn("تشخیص شما", rationale)
+        self.assertNotIn("مصرف کنید", rationale)
+
+    def test_local_bridge_integration_respects_filter_and_urgent_flip(self) -> None:
+        from clinex_ai.schemas.search import DoctorSemanticSearchRequest
+
+        with self.SessionLocal() as db:
+            sync_doctors_to_qdrant(db, self.vector_store, self.embedder)
+
+        search_service = HybridDoctorSearchService(
+            vector_store=self.vector_store,
+            embedder=self.embedder,
+        )
+        with self.SessionLocal() as db:
+            # Explicit specialty_slug filter MUST be strictly respected even for migraine query
+            filtered = search_service.search(
+                db,
+                DoctorSemanticSearchRequest(
+                    query="میگرن شدید و سردرد ضربان‌دار و تهوع",
+                    specialty_slug="psychiatry",
+                    limit=5,
+                ),
+            )
+            self.assertTrue(all(it.doctor.specialty_slug == "psychiatry" for it in filtered.items))
+
+            # Decision 05 Level 2/3 urgent online priority flip MUST still work with bridge + MMR
+            d_high = db.query(Doctor).filter(Doctor.external_id == "n-high").one()
+            d_low = db.query(Doctor).filter(Doctor.external_id == "n-low").one()
+            d_high.is_online = False
+            d_low.is_online = True
+            db.commit()
+
+            urgent = search_service.search(
+                db,
+                DoctorSemanticSearchRequest(
+                    query="الان دچار سردرد رعدآسا و بدترین سردرد عمرم شدم",
+                    limit=5,
+                ),
+            )
+            self.assertEqual(urgent.emergency_level, 3)
+            self.assertTrue(urgent.triage is not None and urgent.triage.online_priority_flipped)
+            self.assertEqual(urgent.items[0].doctor.external_id, "n-low")
+
+    def test_sprint_1_5_confidence_gate_non_clinical_negation_and_high_conf_tie(self) -> None:
+        from clinex_ai.schemas.clinical import LLMClinicalSignals, MedicationCheckResult
+        from clinex_ai.search.confidence_gate import evaluate_confidence_gate
+
+        empty_med = MedicationCheckResult(mentions=[], has_ambiguous_medication=False)
+        plain_sig = LLMClinicalSignals(complaint_domain="psychology")
+
+        # Everyday non-clinical negations must NOT falsely escalate
+        for non_clinical_q in (
+            "دیگه خبری از روابط عاشقانه قبل نیست",
+            "الان هیچ مشکلی ندارم و فقط راهنمایی میخوام",
+            "توی نه گفتن به دیگران مشکل دارم",
+        ):
+            gate = evaluate_confidence_gate(
+                query_text=non_clinical_q,
+                initial_top_score=0.72,
+                specialty_top_scores={"psychology": 0.72, "psychiatry": 0.50},
+                medication_check=empty_med,
+                deterministic_signals=plain_sig,
+            )
+            self.assertFalse(gate.escalate_to_llm, msg=non_clinical_q)
+            self.assertNotIn("multi_complaint_or_negation", gate.triggered_conditions)
+
+        # Genuine clinical/contrastive negation and negated_conditions MUST still escalate
+        for clinical_q, sig in (
+            ("میگرن ندارم ولی سرم تیر میکشه", plain_sig),
+            ("بدون سردرد ولی سرگیجه دارم", plain_sig),
+            ("نه تشنج نه تب دارم", plain_sig),
+            (
+                "حالم بهتره",
+                LLMClinicalSignals(complaint_domain="neurology", negated_conditions=["سردرد"]),
+            ),
+        ):
+            gate = evaluate_confidence_gate(
+                query_text=clinical_q,
+                initial_top_score=0.80,
+                specialty_top_scores={"neurology": 0.80, "psychiatry": 0.50},
+                medication_check=empty_med,
+                deterministic_signals=sig,
+                local_bridge_confidence=0.85,
+                local_bridge_specialty_margin=0.50,
+                has_medication_specialty_clue=True,
+                top1_specialty="neurology",
+                local_bridge_top_specialty="neurology",
+                medication_top_specialty="neurology",
+            )
+            self.assertTrue(gate.escalate_to_llm, msg=clinical_q)
+            self.assertIn("multi_complaint_or_negation", gate.triggered_conditions)
+
+        # High-confidence tight tie resolves locally when bridge/med agrees with top-1
+        tie_resolved = evaluate_confidence_gate(
+            query_text="سردرد ضربان‌دار یک‌طرفه",
+            initial_top_score=0.72,
+            specialty_top_scores={"neurology": 0.72, "psychiatry": 0.69},
+            medication_check=empty_med,
+            deterministic_signals=LLMClinicalSignals(complaint_domain="neurology"),
+            local_bridge_confidence=0.40,
+            local_bridge_specialty_margin=0.25,
+            top1_specialty="neurology",
+            local_bridge_top_specialty="neurology",
+        )
+        self.assertFalse(tie_resolved.escalate_to_llm)
+
+        # Disagreement between top-1 and local bridge MUST still escalate on tight tie
+        tie_disagree = evaluate_confidence_gate(
+            query_text="سردرد ضربان‌دار یک‌طرفه",
+            initial_top_score=0.72,
+            specialty_top_scores={"psychiatry": 0.72, "neurology": 0.69},
+            medication_check=empty_med,
+            deterministic_signals=LLMClinicalSignals(complaint_domain="mixed"),
+            local_bridge_confidence=0.40,
+            local_bridge_specialty_margin=0.25,
+            top1_specialty="psychiatry",
+            local_bridge_top_specialty="neurology",
+        )
+        self.assertTrue(tie_disagree.escalate_to_llm)
+        self.assertIn("specialty_ambiguity_tie", tie_disagree.triggered_conditions)
+
+    def test_sprint_1_5_selective_sparse_fallback_and_seizure_bridge_isolation(self) -> None:
+        from unittest.mock import patch
+
+        from clinex_ai.knowledge.bridges import LocalClinicalBridgeMatcher
+        from clinex_ai.schemas.search import DoctorSemanticSearchRequest
+        from clinex_ai.search.vector_store import VectorHit
+
+        class _FailingEmbedder:
+            @property
+            def model_name(self) -> str:
+                return "failing-offline"
+
+            @property
+            def dimension(self) -> int:
+                return 4
+
+            def embed_passages(self, texts: Sequence[str]) -> list[list[float]]:
+                _ = texts
+                raise RuntimeError("offline")
+
+            def embed_query(self, text: str, *, already_cleaned: bool = False) -> list[float]:
+                _ = text, already_cleaned
+                raise RuntimeError("offline")
+
+        # 5-minute seizure query must NOT falsely pull ADHD card via "5 دقیقه"
+        matcher = LocalClinicalBridgeMatcher()
+        br = matcher.match("برادرم همین الان در حال تشنج فعال است و بیش از ۵ دقیقه تشنج کرده")
+        card_ids = [c.bridge_id for c in br.matched_cards]
+        self.assertIn("icd11_8A60_epilepsy_seizure", card_ids)
+        self.assertNotIn("icd11_6A05_adhd_dopamine", card_ids)
+
+        service = HybridDoctorSearchService(
+            vector_store=self.vector_store,
+            embedder=_FailingEmbedder(),
+            local_bridge_matcher=matcher,
+        )
+        with self.SessionLocal() as db:
+            # High base score (>= 0.72) and >= 8 hits -> skip 2nd sparse pass
+            high_hits = [VectorHit(doctor_id=i, score=0.80) for i in range(1, 10)]
+            with patch.object(
+                self.vector_store, "search_sparse_only", return_value=high_hits
+            ) as mock_sparse:
+                service.search(
+                    db,
+                    DoctorSemanticSearchRequest(query="سردرد ضربان‌دار و میگرن شدید دارم"),
+                )
+            self.assertEqual(mock_sparse.call_count, 1)
+
+            # Low base score (< 0.72) -> trigger 2nd selective sparse bridge pass
+            low_hits = [VectorHit(doctor_id=1, score=0.40)]
+            with patch.object(
+                self.vector_store, "search_sparse_only", return_value=low_hits
+            ) as mock_sparse_low:
+                service.search(
+                    db,
+                    DoctorSemanticSearchRequest(query="سردرد ضربان‌دار و میگرن شدید دارم"),
+                )
+            self.assertEqual(mock_sparse_low.call_count, 2)
+
+    def test_sprint_2_bridge_confidence_gate_floor_and_mode_weights(self) -> None:
+        from clinex_ai.search.service import (
+            _DENSE_SPECIALTY_CALIBRATION_WEIGHT,
+            _SPARSE_SPECIALTY_CALIBRATION_WEIGHT,
+            _combine_specialty_affinities,
+        )
+
+        # Weak noisy bridge hit (0.18, col_neuro_08 root cause) yields ZERO boost
+        weak_aff = _combine_specialty_affinities(
+            {"psychiatry": 0.98, "psychology": 0.90, "neurology": 0.15},
+            {},
+            bridge_confidence=0.18,
+        )
+        self.assertEqual(weak_aff, {})
+
+        # Boundary 0.28 still yields ZERO boost; 0.60 reaches full 1.0 scale
+        floor_aff = _combine_specialty_affinities(
+            {"neurology": 0.95},
+            {},
+            bridge_confidence=0.28,
+        )
+        self.assertEqual(floor_aff, {})
+        mid_aff = _combine_specialty_affinities(
+            {"neurology": 1.0},
+            {},
+            bridge_confidence=0.44,
+        )
+        self.assertAlmostEqual(mid_aff["neurology"], 0.50, places=4)
+        full_aff = _combine_specialty_affinities(
+            {"neurology": 0.95},
+            {},
+            bridge_confidence=0.60,
+        )
+        self.assertAlmostEqual(full_aff["neurology"], 0.95, places=4)
+
+        # WHO ATC medication clues stay full strength even when bridge confidence is weak
+        med_aff = _combine_specialty_affinities(
+            {"psychiatry": 0.98},
+            {"neurology": 0.95},
+            bridge_confidence=0.18,
+        )
+        self.assertAlmostEqual(med_aff["neurology"], 0.95, places=4)
+        self.assertNotIn("psychiatry", med_aff)
+
+        # Dense mode weight is gentler (0.15) than degraded sparse weight (0.22)
+        self.assertAlmostEqual(_DENSE_SPECIALTY_CALIBRATION_WEIGHT, 0.15, places=4)
+        self.assertAlmostEqual(_SPARSE_SPECIALTY_CALIBRATION_WEIGHT, 0.22, places=4)
+
+    def test_sprint_2_outbound_llm_receives_scrubbed_pii_only(self) -> None:
+        from typing import Any
+
+        from clinex_ai.schemas.search import DoctorSemanticSearchRequest
+
+        captured_prompts: list[str] = []
+        captured_embeds: list[str] = []
+
+        class _CapturingEmbedder(_DeterministicKeywordEmbedder):
+            def embed_query(self, text: str, *, already_cleaned: bool = False) -> list[float]:
+                captured_embeds.append(text)
+                return super().embed_query(text, already_cleaned=already_cleaned)
+
+        class _CapturingLLM:
+            @property
+            def model_name(self) -> str:
+                return "mock-pii-audit-llm"
+
+            def complete_json(
+                self,
+                system_prompt: str,
+                user_prompt: str,
+                *,
+                timeout_seconds: float | None = None,
+                max_tokens: int = 512,
+                temperature: float = 0.0,
+            ) -> dict[str, Any]:
+                _ = system_prompt, timeout_seconds, max_tokens, temperature
+                captured_prompts.append(user_prompt)
+                return {
+                    "complaint_domain": "neurology",
+                    "onset_speed": "unspecified",
+                    "neuro_red_flags": [],
+                    "psych_risk_signals": [],
+                    "is_persian_colloquial_hyperbole": False,
+                    "clinical_expansion_terms": ["میگرن"],
+                    "negated_conditions": [],
+                    "multi_complaint": False,
+                }
+
+            async def acomplete_json(
+                self,
+                system_prompt: str,
+                user_prompt: str,
+                *,
+                timeout_seconds: float | None = None,
+                max_tokens: int = 512,
+                temperature: float = 0.0,
+            ) -> dict[str, Any]:
+                return self.complete_json(
+                    system_prompt,
+                    user_prompt,
+                    timeout_seconds=timeout_seconds,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                )
+
+        with self.SessionLocal() as db:
+            sync_doctors_to_qdrant(db, self.vector_store, self.embedder)
+
+        capturing_embedder = _CapturingEmbedder()
+        search_service = HybridDoctorSearchService(
+            vector_store=self.vector_store,
+            embedder=capturing_embedder,
+            online_llm=_CapturingLLM(),
+            confidence_gate_min_score=0.99,  # force escalation so LLM receives payload
+        )
+        raw_phone = "09123456789"
+        raw_nid = "0010350829"
+        query = (
+            f"میگرن ندارم ولی سرم تیر میکشه، قرص پرانول میخورم، "
+            f"شماره‌ام {raw_phone} و کد ملی {raw_nid}"
+        )
+        with self.SessionLocal() as db:
+            resp = search_service.search(db, DoctorSemanticSearchRequest(query=query))
+        self.assertEqual(len(captured_prompts), 1)
+        self.assertGreaterEqual(len(captured_embeds), 1)
+        for outbound_text in (*captured_prompts, *captured_embeds):
+            self.assertNotIn(raw_phone, outbound_text)
+            self.assertNotIn(raw_nid, outbound_text)
+            self.assertIn("[PHONE_REDACTED]", outbound_text)
+            self.assertIn("[NATIONAL_ID_REDACTED]", outbound_text)
+            self.assertIn("پرانول", outbound_text)
+            self.assertIn("میگرن", outbound_text)
+        # Local medication detection still sees original query intact
+        self.assertTrue(
+            resp.medication_check is not None and len(resp.medication_check.mentions) > 0
+        )
+
+        # Verify async path scrubs BOTH primary/expansion embeddings AND LLM payload identically
+        captured_prompts.clear()
+        captured_embeds.clear()
+
+        async def _run_async() -> None:
+            async with self.AsyncSessionLocal() as adb:
+                await search_service.asearch(adb, DoctorSemanticSearchRequest(query=query))
+
+        asyncio.run(_run_async())
+        self.assertEqual(len(captured_prompts), 1)
+        self.assertGreaterEqual(len(captured_embeds), 1)
+        for outbound_text in (*captured_prompts, *captured_embeds):
+            self.assertNotIn(raw_phone, outbound_text)
+            self.assertNotIn(raw_nid, outbound_text)
+            self.assertIn("[PHONE_REDACTED]", outbound_text)
+            self.assertIn("[NATIONAL_ID_REDACTED]", outbound_text)
+
 
 if __name__ == "__main__":
     unittest.main()
