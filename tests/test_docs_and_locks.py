@@ -19,7 +19,9 @@ from pydantic import BaseModel, ValidationError
 
 import clinex_ai.db.models  # noqa: F401 — ensure all ORM models register on Base.metadata
 import clinex_ai.knowledge.bridges as bridges_mod
+import clinex_ai.knowledge.release_gate as release_gate_mod
 import clinex_ai.nlp.medication_engine as medication_mod
+import clinex_ai.nlp.pii_scrubber as pii_scrubber_mod
 import clinex_ai.schemas as schemas
 import clinex_ai.search.confidence_gate as confidence_gate_mod
 import clinex_ai.search.ranking as ranking_mod
@@ -51,6 +53,12 @@ MATCHING_CORE_SYMBOLS: tuple[tuple[Any, str], ...] = (
     (ranking_mod, "blend_retrieval_scores"),
     (ranking_mod, "apply_mmr_rerank"),
     (confidence_gate_mod, "evaluate_confidence_gate"),
+)
+PRE_PILOT_GUARD_SYMBOLS: tuple[tuple[Any, str], ...] = (
+    (pii_scrubber_mod, "scrub_patient_pii"),
+    (release_gate_mod, "evaluate_commercial_release_readiness"),
+    (release_gate_mod, "filter_commercial_assets"),
+    (release_gate_mod, "build_clinician_review_pack"),
 )
 ACTIVE_ENGLISH_DOC_ATTRS: tuple[str, ...] = (
     "AGENTS_PATH",
@@ -596,6 +604,45 @@ def test_active_english_docs_contain_no_persian_prose() -> None:
 
     assert not violations, (
         f"Unexpected Persian character(s) found in active English docs: {violations}"
+    )
+
+
+def test_pii_scrubber_and_release_gate_decision_and_symbols_synced() -> None:
+    """Check (18): Decision 11, col_neuro_08 rejected floor, disjoint licenses & symbols sync."""
+    assert DECISIONS_PATH.is_file(), f"Missing {DECISIONS_PATH}"
+    assert SYSTEM_ARCH_PATH.is_file(), f"Missing {SYSTEM_ARCH_PATH}"
+
+    decisions_text = DECISIONS_PATH.read_text(encoding="utf-8")
+    arch_text = SYSTEM_ARCH_PATH.read_text(encoding="utf-8")
+
+    assert re.search(r"^## Decision 11:", decisions_text, re.MULTILINE) is not None, (
+        "docs/ARCHITECTURE_DECISIONS.md must record '## Decision 11:'."
+    )
+    assert "col_neuro_08" in decisions_text, (
+        "docs/ARCHITECTURE_DECISIONS.md must preserve the col_neuro_08 anti-regression note."
+    )
+
+    overlap = (
+        release_gate_mod.COMMERCIAL_ALLOWED_LICENSES & release_gate_mod.SANDBOX_ONLY_LICENSES
+    )
+    assert not overlap, (
+        f"COMMERCIAL_ALLOWED_LICENSES and SANDBOX_ONLY_LICENSES must be disjoint, got: {overlap}"
+    )
+
+    missing_code_symbols: list[str] = []
+    missing_doc_symbols: list[str] = []
+    for mod, symbol_name in PRE_PILOT_GUARD_SYMBOLS:
+        if not hasattr(mod, symbol_name):
+            missing_code_symbols.append(f"{mod.__name__}.{symbol_name}")
+        if re.search(rf"\b{re.escape(symbol_name)}\b", arch_text) is None:
+            missing_doc_symbols.append(symbol_name)
+
+    assert not missing_code_symbols, (
+        f"Expected Sprint 2 pre-pilot guard symbols missing from code: {missing_code_symbols}"
+    )
+    assert not missing_doc_symbols, (
+        f"Expected Sprint 2 pre-pilot guard symbols missing from SYSTEM_ARCHITECTURE.md: "
+        f"{missing_doc_symbols}"
     )
 
 
@@ -1465,3 +1512,38 @@ def test_mutation_proof_active_english_docs_reject_persian_chars(
     created["SYSTEM_ARCH_PATH"].write_text("# Doc with \u0648\n", encoding="utf-8")
     with pytest.raises(AssertionError, match="system_arch_path.md"):
         test_active_english_docs_contain_no_persian_prose()
+
+
+def test_mutation_proof_decision_11_and_pre_pilot_symbol_drift_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (q): dropping Decision 11, col_neuro_08 note, or guard symbol fails (18)."""
+    fake_decisions = tmp_path / "ARCHITECTURE_DECISIONS.md"
+    fake_arch = tmp_path / "SYSTEM_ARCHITECTURE.md"
+    monkeypatch.setattr(sys.modules[__name__], "DECISIONS_PATH", fake_decisions)
+    monkeypatch.setattr(sys.modules[__name__], "SYSTEM_ARCH_PATH", fake_arch)
+
+    valid_decisions = "## Decision 11: PII & Release Gate\n- Rejected 0.45 floor (col_neuro_08)\n"
+    valid_arch = (
+        "scrub_patient_pii evaluate_commercial_release_readiness "
+        "filter_commercial_assets build_clinician_review_pack\n"
+    )
+    fake_decisions.write_text(valid_decisions, encoding="utf-8")
+    fake_arch.write_text(valid_arch, encoding="utf-8")
+    test_pii_scrubber_and_release_gate_decision_and_symbols_synced()
+
+    # Missing Decision 11 fails
+    fake_decisions.write_text("- Rejected 0.45 floor (col_neuro_08)\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="Decision 11"):
+        test_pii_scrubber_and_release_gate_decision_and_symbols_synced()
+
+    # Missing col_neuro_08 anti-regression note fails
+    fake_decisions.write_text("## Decision 11: PII & Release Gate\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="col_neuro_08"):
+        test_pii_scrubber_and_release_gate_decision_and_symbols_synced()
+
+    # Missing documented pre-pilot symbol fails
+    fake_decisions.write_text(valid_decisions, encoding="utf-8")
+    fake_arch.write_text(valid_arch.replace("scrub_patient_pii", ""), encoding="utf-8")
+    with pytest.raises(AssertionError, match="scrub_patient_pii"):
+        test_pii_scrubber_and_release_gate_decision_and_symbols_synced()

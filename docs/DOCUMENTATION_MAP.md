@@ -15,7 +15,7 @@
 | [DOCUMENTATION_MAP.md](DOCUMENTATION_MAP.md) | Root documentation map, reading paths, glossary & lock governance | Unlocked | Active |
 | [TEAM_RULES_AND_WORKFLOW.md](TEAM_RULES_AND_WORKFLOW.md) | 5-part PM protocol, `HARD_LOCK` waiver policy, naming standard & pruning | Unlocked | Active |
 | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) | Living architecture reference: `/api/v1` routes, 8-table schema, Qdrant/Redis & red lines | Structural Gate | Active |
-| [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md) | Accepted & Rejected architectural decisions (Decisions 01–10) | Structural Gate | Active |
+| [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md) | Accepted & Rejected architectural decisions (Decisions 01–11) | Structural Gate | Active |
 | [CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md](contracts/CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md) | Frozen contract: 4-role model split, offline enrichment, triage & hold-out metrics | `CONTRACT_LOCK` | Snapshot |
 | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) | Frozen contract: Docker stack, Alembic migrations, `$0.0` backfill, Redis cache & hardening | `CONTRACT_LOCK` | Snapshot |
 | [PROTECTED_FILES_LOCK.json](PROTECTED_FILES_LOCK.json) | LF-normalized SHA-256 baseline lock & waiver manifest (`schema_version = 1.0`) | Drift-Gate Root | Active |
@@ -47,7 +47,7 @@ Baseline integrity is enforced by [PROTECTED_FILES_LOCK.json](PROTECTED_FILES_LO
 | **`CONTRACT_LOCK`** (2 files) | [CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md](contracts/CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md), [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) | Frozen historical contracts under `docs/contracts/` only; byte-locked via SHA-256 |
 | **Structural Drift Gate** (living docs) | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md), [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md) | Intentionally NOT byte-locked; protected by structural drift gates in `test_docs_and_locks.py` (route/table/red-line parity & rejected-decision checks) |
 
-- **Automated Drift Gates (`test_docs_and_locks.py`):** Manifest integrity, waiver bounds (`<= 14` days, waivable paths only), `HARD_LOCK`/Alembic/contract registration, anti-golden-cage living-doc check, bidirectional `/api/v1` route & 8-table SQL parity, doc naming standard, AST `.parents[n]` guard, `.gitignore` local-artifact guard, `Decision 10` & symbol drift gate, relative link resolution, line budgets, Pydantic v2 red lines, and isolated mutation proofs.
+- **Automated Drift Gates (`test_docs_and_locks.py`):** Manifest integrity, waiver bounds (`<= 14` days, waivable paths only), `HARD_LOCK`/Alembic/contract registration, anti-golden-cage living-doc check, bidirectional `/api/v1` route & 8-table SQL parity, doc naming standard, AST `.parents[n]` guard, `.gitignore` local-artifact guard, English-only active docs guard, `Decision 10`/`11` & symbol drift gates, relative link resolution, line budgets, Pydantic v2 red lines, and isolated mutation proofs.
 
 ---
 
