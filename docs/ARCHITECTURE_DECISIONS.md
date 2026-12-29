@@ -1,7 +1,7 @@
 # Clinex AI — Architecture Decisions
 
 > **Owner:** Governance & Clean-Room Auditor | **Last Verified:** 2026-12-29  
-> **Baseline Branch / Commit:** `feature/production-infra-and-triage-safety` (`3efbfed`+) | **Lock:** Protected by structural drift gates in `tests/test_docs_and_locks.py` ([PROTECTED_FILES_LOCK.json](PROTECTED_FILES_LOCK.json))  
+> **Active Branch / Baseline:** `feature/improve-colloquial-patient-matching` (on `feature/production-infra-and-triage-safety`, `3efbfed`+) | **Lock:** Protected by structural drift gates in `tests/test_docs_and_locks.py` ([PROTECTED_FILES_LOCK.json](PROTECTED_FILES_LOCK.json))  
 > **Navigation:** [DOCUMENTATION_MAP.md](DOCUMENTATION_MAP.md) | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) | [CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md](contracts/CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md) | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) | [TEAM_RULES_AND_WORKFLOW.md](TEAM_RULES_AND_WORKFLOW.md)
 
 ---
@@ -21,8 +21,10 @@
 | `Decision 06 (Rejected)` | Speculative Semantic Caching for Clinical Search (`legacy ref: ADR-006R`) | **Rejected** | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) |
 | `Decision 07` | Three-Layer Hybrid Clinical Triage Guardrails & Regex Baseline Freeze (`legacy ref: ADR-007`) | Accepted (Deferred — Post-V1) | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) |
 | `Decision 07 (Rejected)` | Pure-Regex Clinical Triage Expansion (`legacy ref: ADR-007R`) | **Rejected** | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) |
-| `Decision 08 (Rejected)` | Unweighted Max Retrieval Score Blending (`legacy ref: ADR-008R`) | **Rejected** | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) |
-| Decision 09 | Minimal Emergency Triage Baseline & Scope Freeze Until Post-V1 Core Matching | Accepted | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) |
+| `Decision 08 (Rejected)` | Unweighted Max Retrieval Score Blending (`legacy ref: ADR-008R`; resolved by `Decision 10`) | **Rejected** | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) |
+| `Decision 09` | Minimal Emergency Triage Baseline & Scope Freeze Until Post-V1 Core Matching | Accepted | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) |
+| `Decision 10` | Local Colloquial Persian Normalization, Clinical Bridge Matcher & Calibrated Hybrid Ranking | Accepted | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) |
+| `Decision 10 (Rejected)` | Direct Concatenation of Verbose/English Bridge Terms into Base Sparse Queries | **Rejected** | [service.py](../src/clinex_ai/search/service.py) |
 
 ---
 
@@ -98,10 +100,24 @@
 
 ---
 
+## Decision 10: Local Colloquial Persian Normalization, Clinical Bridge Matcher & Calibrated Hybrid Ranking
+
+- **Context:** Offline evaluation on colloquial Iranian Persian complaints exposed three matching bottlenecks under `Decision 09` (core matching Priority #1): informal spoken forms (spoken verb/suffix contractions and split clinical compounds) weakened sparse recall, unweighted `max` score merging (`Decision 08 (Rejected)`) let noisy expansions overwrite strong exact hits, and routine Persian conjunction ("va") storytelling triggered excessive cloud LLM Confidence Gate escalations (`61.9%–70.4%`).
+- **Decision:** Build an in-process CPU matching stack (`$0.0` extra API calls) without modifying `HARD_LOCK`ed triage files:
+  1. **Colloquial Normalization (`<8ms`):** Add `normalize_colloquial_persian` in [phonetic.py](../src/clinex_ai/nlp/phonetic.py) + expanded `_GENERAL_CLINICAL_VOCAB` & possessive preservation in [spell_shield.py](../src/clinex_ai/nlp/spell_shield.py) while enforcing `0%` drug auto-mutation (`is_protected_medication_token`) and Latin acronym masking.
+  2. **Iranian Brand Lexicon & ATC Specialty Clues:** Expand `_CORE_NEURO_PSYCH_SEED` and `LOOK_ALIKE_EXCLUSIONS` in [medication_engine.py](../src/clinex_ai/nlp/medication_engine.py) and add `infer_medication_specialty_clues` mapping WHO ATC prefixes to dynamic `[0.0, 1.0]` specialty affinities (`auto_modified_count == 0`, `requires_confirmation = True`).
+  3. **Local Clinical Bridge Matcher (`<5ms`):** Enrich all `18` curated bridge cards (`144` colloquial expressions, synced between [clinical_bridges.json](../data/clinical_bridges.json) and `DEFAULT_CLINICAL_BRIDGES`, preserving `source_provenance`, `license_tag`, `review_status = "pending_clinical_review"`) and add thread-safe `LocalClinicalBridgeMatcher` in [bridges.py](../src/clinex_ai/knowledge/bridges.py).
+  4. **Calibrated `0.70/0.30` Blending, MMR & Confidence Gate:** Resolve `Decision 08 (Rejected)` via `_blend_dual_dense_cosines` (`0.70 * max + 0.30 * min` in [vector_store.py](../src/clinex_ai/search/vector_store.py)) and `blend_retrieval_scores` (`0.70 * base + 0.30 * expanded`, `0.60` expanded-only, `0.50` sparse bridge expanded-only in [ranking.py](../src/clinex_ai/search/ranking.py)). Add `apply_mmr_rerank` (`lambda_mult=0.80`) strictly preserving `Decision 05` Level 2/3 online priority flip tiers, calibrate `evaluate_confidence_gate` ([confidence_gate.py](../src/clinex_ai/search/confidence_gate.py)) with local bridge/medication signals while never suppressing safety/negation/hyperbole/ambiguous-med checks, and ground `match_rationale_fa` in overlapping doctor profile fields ([service.py](../src/clinex_ai/search/service.py)).
+- **Consequences & Enforcement Locks:** Offline sparse-only benchmark (`$0.0`, [validation_matching_benchmark.py](../eval/validation_matching_benchmark.py)) improved `validation_set` (n=27) Top-1 `44.44% -> 51.85%`, Top-2 `62.96% -> 70.37%`, Escalation `70.37% -> 62.96%`, and `colloquial_matching_eval_set` (n=42) Top-1 `45.24% -> 54.76%`, MRR `0.6008 -> 0.6742`, Escalation `61.90% -> 45.24%`, MMR FocusDiv `+18.7%`, Drug Top-1 `66.67% -> 83.33%`. Accepted tradeoff: `+~100ms` in degraded offline sparse-only fallback when running the conditional second sparse bridge pass (`base_top < 0.72`), offset in live mode by avoiding multi-second cloud LLM calls. Enforced by Level-2 CI tests ([test_colloquial_persian_matching.py](../tests/test_colloquial_persian_matching.py), [test_phase2_search.py](../tests/test_phase2_search.py), [test_docs_and_locks.py](../tests/test_docs_and_locks.py)).
+- **References:** [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md), [bridges.py](../src/clinex_ai/knowledge/bridges.py), [ranking.py](../src/clinex_ai/search/ranking.py), [confidence_gate.py](../src/clinex_ai/search/confidence_gate.py), [service.py](../src/clinex_ai/search/service.py).
+
+---
+
 ## Rejected Decisions & Anti-Regression Log
 
 - **`Decision 07 (Rejected)`: Pure-Regex Clinical Triage Expansion (`legacy ref: ADR-007R`, `Status: Rejected`):** Halted under the 2-Strike Rule after two unguided blind sets hit a lexical ceiling: **Blind Set B** `7/15` (`3` missed L3) and **Blind Set C** `5/15` (`5` missed L3). Superseded by Decision 07 three-layer hybrid guardrails.
 - **`Decision 02 (Rejected)`: Dedicated Neo4j Cluster in MVP (`legacy ref: ADR-002R`, `Status: Rejected`):** Introduces ~`2.3x` query latency and cluster overhead for `291` doctors; replaced by SQL Lite-KG (`clinical_nodes`/`clinical_edges`).
 - **`Decision 04 (Rejected)`: Raw Textbook Chunking & Excluded Models (`legacy ref: ADR-004R`, `Status: Rejected`):** Raw textbook chunking causes vector topic dilution; `MCINext/Hakim` (closed weights/discontinued API), `SPLADE++` (English-biased fixed vocab), `Dorna2` (`34.87%` accuracy on `PersianMedQA`), and `Late Chunking` on raw noisy bios (70% admin noise) are explicitly excluded.
 - **`Decision 06 (Rejected)`: Speculative Semantic Caching for Clinical Search (`legacy ref: ADR-006R`, `Status: Rejected`):** Risks merging affirmed vs. negated clinical red flags with high embedding similarity; replaced by Decision 06 exact versioned SHA-256 hash cache.
-- **`Decision 08 (Rejected)`: Unweighted Max Retrieval Score Blending (`legacy ref: ADR-008R`, `Status: Rejected`):** Lets noisy query-expansion matches override exact base symptom hits; next-phase calibration uses `0.7 * base + 0.3 * expanded` blending.
+- **`Decision 08 (Rejected)`: Unweighted Max Retrieval Score Blending (`legacy ref: ADR-008R`, `Status: Rejected` — Resolved by `Decision 10`):** Lets noisy query-expansion matches override exact base symptom hits; resolved in `Decision 10` via calibrated `0.70/0.30` blending (`_blend_dual_dense_cosines` & `blend_retrieval_scores`).
+- **`Decision 10 (Rejected)`: Direct Concatenation of Verbose/English Bridge Terms into Base Sparse Queries (`Status: Rejected`):** Appending raw English/verbose bridge expansion strings directly into the primary BM25/phonetic query diluted exact Persian drug and symptom hits; replaced in [service.py](../src/clinex_ai/search/service.py) by a clean base pass plus a conditional Persian-only sparse expansion pass (`<= 4` terms) blended `0.70/0.30`.

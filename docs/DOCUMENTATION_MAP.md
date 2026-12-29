@@ -1,7 +1,7 @@
 # Clinex AI — Documentation Map
 
 > **Owner:** Governance & Clean-Room Auditor | **Last Verified:** 2026-12-29  
-> **Baseline Branch / Commit:** `feature/production-infra-and-triage-safety` (`3efbfed`+)  
+> **Active Branch / Baseline:** `feature/improve-colloquial-patient-matching` (on `feature/production-infra-and-triage-safety`, `3efbfed`+)  
 > **Scope:** Authoritative root navigation hub for Clinex AI (baseline clinical search, triage safety, and production infrastructure).  
 > **Safety Boundary:** Strictly non-diagnostic and non-prescriptive (`is_diagnosis = False`, `is_prescription = False`).
 
@@ -15,7 +15,7 @@
 | [DOCUMENTATION_MAP.md](DOCUMENTATION_MAP.md) | Root documentation map, reading paths, glossary & lock governance | Unlocked | Active |
 | [TEAM_RULES_AND_WORKFLOW.md](TEAM_RULES_AND_WORKFLOW.md) | 5-part PM protocol, `HARD_LOCK` waiver policy, naming standard & pruning | Unlocked | Active |
 | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) | Living architecture reference: `/api/v1` routes, 8-table schema, Qdrant/Redis & red lines | Structural Gate | Active |
-| [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md) | Accepted & Rejected architectural decisions (Decisions 01–08) | Structural Gate | Active |
+| [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md) | Accepted & Rejected architectural decisions (Decisions 01–10) | Structural Gate | Active |
 | [CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md](contracts/CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md) | Frozen contract: 4-role model split, offline enrichment, triage & hold-out metrics | `CONTRACT_LOCK` | Snapshot |
 | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) | Frozen contract: Docker stack, Alembic migrations, `$0.0` backfill, Redis cache & hardening | `CONTRACT_LOCK` | Snapshot |
 | [PROTECTED_FILES_LOCK.json](PROTECTED_FILES_LOCK.json) | LF-normalized SHA-256 baseline lock & waiver manifest (`schema_version = 1.0`) | Drift-Gate Root | Active |
@@ -47,7 +47,7 @@ Baseline integrity is enforced by [PROTECTED_FILES_LOCK.json](PROTECTED_FILES_LO
 | **`CONTRACT_LOCK`** (2 files) | [CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md](contracts/CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md), [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) | Frozen historical contracts under `docs/contracts/` only; byte-locked via SHA-256 |
 | **Structural Drift Gate** (living docs) | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md), [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md) | Intentionally NOT byte-locked; protected by structural drift gates in `test_docs_and_locks.py` (route/table/red-line parity & rejected-decision checks) |
 
-- **Automated Drift Gates (`test_docs_and_locks.py`):** Manifest integrity, waiver bounds (`<= 14` days, waivable paths only), `HARD_LOCK`/Alembic/contract registration, anti-golden-cage living-doc check, bidirectional `/api/v1` route & 8-table SQL parity, doc naming standard, AST `.parents[n]` guard, relative link resolution, line budgets, Pydantic v2 red lines, and isolated mutation proofs.
+- **Automated Drift Gates (`test_docs_and_locks.py`):** Manifest integrity, waiver bounds (`<= 14` days, waivable paths only), `HARD_LOCK`/Alembic/contract registration, anti-golden-cage living-doc check, bidirectional `/api/v1` route & 8-table SQL parity, doc naming standard, AST `.parents[n]` guard, `.gitignore` local-artifact guard, `Decision 10` & symbol drift gate, relative link resolution, line budgets, Pydantic v2 red lines, and isolated mutation proofs.
 
 ---
 
@@ -74,4 +74,4 @@ Baseline integrity is enforced by [PROTECTED_FILES_LOCK.json](PROTECTED_FILES_LO
   - [CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md](contracts/CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md) header mentions `750ms` Fail-Open, whereas cloud runtime defaults to `ONLINE_LLM_TIMEOUT_MS=10000` (documented in Sec. 1 & 3.4).
   - `LLMClinicalSignals` in [clinical.py](../src/clinex_ai/schemas/clinical.py) defines 8 fields (5 triage signals + `clinical_expansion_terms`, `negated_conditions`, `multi_complaint`).
   - Degraded sparse search uses `_DEGRADED_SPARSE_URGENT_FLOOR = 0.30` (normal `URGENT_ONLINE_QUALITY_FLOOR = 0.50`).
-- **Private / Ignored Artifacts:** Local personal notes (`docs/PERSONAL_GUIDE_FA.md`), secrets (`.env`), and offline raw clinical corpora (`data/raw_sources/`) are gitignored and omitted from repository links.
+- **Private / Ignored Artifacts:** Local personal notes (`docs/PERSONAL_GUIDE_FA.md`), local interactive HTML executive reports (`docs/executive_reports/`), secrets (`.env`), and offline raw clinical corpora (`data/raw_sources/`) are gitignored and omitted from repository links.
