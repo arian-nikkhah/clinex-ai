@@ -51,6 +51,25 @@ def _dot_cosine(a: Sequence[float], b: Sequence[float]) -> float:
     return max(0.0, min(1.0, total))
 
 
+def _blend_dual_dense_cosines(
+    cos_bio: float,
+    cos_br: float,
+    *,
+    has_bio: bool,
+    has_br: bool,
+) -> float:
+    """Calibrated 0.70/0.30 weighted blending resolving unweighted max (Decision 08)."""
+    if has_bio and has_br:
+        hi = max(cos_bio, cos_br)
+        lo = min(cos_bio, cos_br)
+        return max(0.0, min(1.0, 0.70 * hi + 0.30 * lo))
+    if has_bio:
+        return max(0.0, min(1.0, cos_bio))
+    if has_br:
+        return max(0.0, min(1.0, cos_br))
+    return 0.0
+
+
 @dataclass(frozen=True, slots=True)
 class VectorHit:
     """Single semantic/hybrid search hit returned by Qdrant."""
@@ -443,18 +462,18 @@ class QdrantVectorStore:
             if isinstance(pt.vector, dict):
                 bio_v = pt.vector.get("bio_dense")
                 br_v = pt.vector.get("bridge_dense")
-                cos_bio = (
-                    _dot_cosine(query_vector, bio_v)
-                    if isinstance(bio_v, list) and bio_v and isinstance(bio_v[0], (int, float))
-                    else 0.0
+                has_bio = (
+                    isinstance(bio_v, list) and bool(bio_v) and isinstance(bio_v[0], (int, float))
                 )
-                cos_br = (
-                    _dot_cosine(bridge_vec, br_v)
-                    if isinstance(br_v, list) and br_v and isinstance(br_v[0], (int, float))
-                    else 0.0
+                has_br = (
+                    isinstance(br_v, list) and bool(br_v) and isinstance(br_v[0], (int, float))
                 )
-                dense_cos = max(cos_bio, cos_br)
-            # Combine exact dense semantic alignment (80%) with 4-leg fault-tolerant RRF (20%)
+                cos_bio = _dot_cosine(query_vector, bio_v) if has_bio else 0.0  # type: ignore[arg-type]
+                cos_br = _dot_cosine(bridge_vec, br_v) if has_br else 0.0  # type: ignore[arg-type]
+                dense_cos = _blend_dual_dense_cosines(
+                    cos_bio, cos_br, has_bio=has_bio, has_br=has_br
+                )
+            # Combine calibrated dense alignment (80%) with 4-leg fault-tolerant RRF (20%)
             blended = max(0.0, min(1.0, 0.80 * dense_cos + 0.20 * rrf_norm))
             payload = dict(pt.payload) if isinstance(pt.payload, dict) else None
             hits.append(VectorHit(doctor_id=pt.id, score=blended, payload=payload))
@@ -752,17 +771,17 @@ class AsyncQdrantVectorStore:
             if isinstance(pt.vector, dict):
                 bio_v = pt.vector.get("bio_dense")
                 br_v = pt.vector.get("bridge_dense")
-                cos_bio = (
-                    _dot_cosine(query_vector, bio_v)
-                    if isinstance(bio_v, list) and bio_v and isinstance(bio_v[0], (int, float))
-                    else 0.0
+                has_bio = (
+                    isinstance(bio_v, list) and bool(bio_v) and isinstance(bio_v[0], (int, float))
                 )
-                cos_br = (
-                    _dot_cosine(bridge_vec, br_v)
-                    if isinstance(br_v, list) and br_v and isinstance(br_v[0], (int, float))
-                    else 0.0
+                has_br = (
+                    isinstance(br_v, list) and bool(br_v) and isinstance(br_v[0], (int, float))
                 )
-                dense_cos = max(cos_bio, cos_br)
+                cos_bio = _dot_cosine(query_vector, bio_v) if has_bio else 0.0  # type: ignore[arg-type]
+                cos_br = _dot_cosine(bridge_vec, br_v) if has_br else 0.0  # type: ignore[arg-type]
+                dense_cos = _blend_dual_dense_cosines(
+                    cos_bio, cos_br, has_bio=has_bio, has_br=has_br
+                )
             blended = max(0.0, min(1.0, 0.80 * dense_cos + 0.20 * rrf_norm))
             payload = dict(pt.payload) if isinstance(pt.payload, dict) else None
             hits.append(VectorHit(doctor_id=pt.id, score=blended, payload=payload))

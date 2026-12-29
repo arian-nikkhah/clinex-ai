@@ -1,0 +1,394 @@
+{
+  "dataset_name": "colloquial_matching_eval_set",
+  "version": "1.0.0",
+  "created_on": "2026-12-29",
+  "language": "fa-IR",
+  "purpose": "Fresh offline evaluation set for colloquial Persian patient-to-doctor matching (zero overlap with eval/holdout_test_set.json).",
+  "review_status": "pending_clinical_review",
+  "cases": [
+    {
+      "id": "col_neuro_01",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "neurology",
+      "query": "یه طرف شقیقه‌م خیلی نبض میزنه و به نور گوشی هم حساس میشم، حالت تهوع هم میگیرم",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_neuro_02",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "neurology",
+      "query": "موقعی که از جام بلند میشم دنیا دور سرم میچرخه و تعادلم یکم بهم میخوره",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_neuro_03",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "neurology",
+      "query": "کف پام و انگشتای دست راستم همش گزگز و مورمور میکنه، مخصوصا شبا بیشتر میشه",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_neuro_04",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "neurology",
+      "query": "بابام جدیدا قدم هاش کوتاه شده و دستش تو حالت استراحت میلرزه، حرکاتش خیلی کند شده",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_neuro_05",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "neurology",
+      "query": "مامانم حرفای چند دقیقه پیش رو یادش میره و اسمای وسایل خونه رو همش گم میکنه",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_neuro_06",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "neurology",
+      "query": "چند سال پیش سابقه تشنج داشتم و میخوام برای چکاب و نوار مغز ویزیت بشم",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_neuro_07",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "neurology",
+      "query": "توی ام آر آی مغزم نوشتن چند تا پلاک قدیمی داره، واسه بررسی ام اس میخوام دکتر ببینم",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_neuro_08",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "neurology",
+      "query": "درد گردنم میزنه به کتف و بازوی چپم و بعضی وقتا انگشتام خواب میره",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_neuro_09",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "neurology",
+      "query": "یه مدتیه یه طرف صورتم گاهی میپره و عصب فکم تیر میکشه وقتی باد میخوره",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_neuro_10",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "neurology",
+      "query": "بچه هشت سالم ماهی یکی دو بار میگه پیشونیم درد میکنه و میره تو اتاق تاریک میخوابه",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psych_01",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychiatry",
+      "query": "چند وقته هیچ حوصله‌ای ندارم، از کارایی که قبلا خوشحالم میکرد اصلا لذتی نمیبرم",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psych_02",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychiatry",
+      "query": "روزم رو با استرس شروع میکنم و همش فکر میکنم یه اتفاق بد میوفته و دلشوره دارم",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psych_03",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychiatry",
+      "query": "هی دستامو میشورم و پنج شیش بار چک میکنم که گاز و در خونه رو قفل کردم یا نه",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psych_04",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychiatry",
+      "query": "شبا اصلا خوابم نمیبره، تا چهار صبح تو رختخواب میغلتونم و فکرم خاموش نمیشه",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psych_05",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychiatry",
+      "query": "یه هفته خیلی پرانرژی و کم خوابم و سریع حرف میزنم، هفته بعدش بی دلیل میخوام فقط بخوابم",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psych_06",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychiatry",
+      "query": "هر موقع باید جلوی جمع حرف بزنم قلبم تند میزنه، صورتم سرخ میشه و عرق سرد میکنم",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psych_07",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychiatry",
+      "query": "از وقتی اون تصادف رو دیدم شبا کابوس میبینم و با یه صدای کوچیک از جا میپرم",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psych_08",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychiatry",
+      "query": "بعد از زایمان حالم گرفته شده، همش گریه میکنم و حس میکنم از پس بچه برنمیام",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psych_09",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychiatry",
+      "query": "چند بار هفته پیش بدون دلیل تپش قلب و لرزش گرفتم و ترسیدم نکنه سکته کنم، آزمایشم سالم بود",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psych_10",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychiatry",
+      "query": "اصلا نمیتونم کارای روزمرمو جمع و جور کنم، وسط کار یادم میره چی میخواستم و حواسم پرت میشه",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psycho_01",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychology",
+      "query": "با همسرم سر چیزای خیلی ساده بحثمون میشه و دیگه مثل قبل نمیتونیم با هم گفتگو کنیم",
+      "gold_specialty": "psychology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psycho_02",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychology",
+      "query": "پسر هفت سالم لجبازی میکنه و موقع مشق نوشتن خیلی بهونه میگیره، راهنمایی تربیتی میخوام",
+      "gold_specialty": "psychology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psycho_03",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychology",
+      "query": "از وقتی پدرمو از دست دادم تو سوگ موندم و نمیتونم با نبودنش کنار بیام، مشاوره میخوام",
+      "gold_specialty": "psychology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psycho_04",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychology",
+      "query": "اعتماد به نفسم تو محیط کار خیلی پایینه و همش احساس میکنم از بقیه کمتر بلدم",
+      "gold_specialty": "psychology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psycho_05",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychology",
+      "query": "برای کنترل خشمم وقتی با همکارام مخالفت میشه نیاز به جلسات روان درمانی دارم",
+      "gold_specialty": "psychology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psycho_06",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychology",
+      "query": "فرسودگی شغلی گرفتم و بین تغییر شغل و موندن تو این شرکت گیج شدم، مشاور میخوام",
+      "gold_specialty": "psychology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psycho_07",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychology",
+      "query": "از سوار شدن تو آسانسور میترسم و برای درمان رفتاری این فوبیا میخوام مشاوره بگیرم",
+      "gold_specialty": "psychology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_psycho_08",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "psychology",
+      "query": "توی برقراری ارتباط اجتماعی و نه گفتن به دیگران مشکل دارم و از تنهایی خسته شدم",
+      "gold_specialty": "psychology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_drug_01",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "iranian_meds",
+      "query": "دکترم واسه وسواس فکری قرص کلومیپرامین داده ولی خشکی دهن گرفتم، میخوام تنظیم دوز بشه",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "expected_drugs": ["Clomipramine"],
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_drug_02",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "iranian_meds",
+      "query": "برای افسردگی و بی خوابی شبا ترازودون میخورم ولی صبحا خیلی گیج و منگم",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "expected_drugs": ["Trazodone"],
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_drug_03",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "iranian_meds",
+      "query": "پدرم برای آلزایمر قرص دونپزیل مصرف میکنه و میخوام برای پیگیری درمان دکتر مغز ببینیم",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "expected_drugs": ["Donepezil"],
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_drug_04",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "iranian_meds",
+      "query": "یه ماهه پاروکستین میخورم ولی اضطراب اجتماعیم کامل برطرف نشده و دوزشو سوال دارم",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "expected_drugs": ["Paroxetine"],
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_drug_05",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "iranian_meds",
+      "query": "قبلا واسه پیشگیری از تشنج رهاکین میخوردم الان میخوام بدونم کی باید نوار مغز تکرار بشه",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "expected_drugs": ["Valproic acid"],
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_drug_06",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "iranian_meds",
+      "query": "دارم دولوکستین مصرف میکنم برای دردهای عصبی و اضطراب ولی اشتهام خیلی کم شده",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "expected_drugs": ["Duloxetine"],
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_typo_01",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "typo_and_slang",
+      "query": "یه چند وقته بی خابی دارم و از استرسه کار اعصابم خیلی خورد میشع",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_typo_02",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "typo_and_slang",
+      "query": "مگیرن قدیمیم باز برگشته و سرگجه دارع، میخام یه متخصص خوب ببینم",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_typo_03",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "typo_and_slang",
+      "query": "دسته چپم بعضی وقتا میلرزه و لیوان از دستم میوفته، نمیدونم برم چ دکتری",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_typo_04",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "typo_and_slang",
+      "query": "افسوردگی و کم خوابی امانمو بریده، همش فکروخیال منفی میاد سراغم",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_border_01",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "border_overlap",
+      "query": "از بچگی بی قرار بودم و الان تو بزرگسالی سر جلسه نمیتونم پنج دقیقه تمرکز کنم و حرف بقیه رو قطع میکنم",
+      "gold_specialty": "psychiatry",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_border_02",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "border_overlap",
+      "query": "وقتی استرس امتحان دارم پشت سرم فشار میاد و سردرد تنشی میگیرم ولی داروی خاصی نمیخورم",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_border_03",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "border_overlap",
+      "query": "شبا وسط خواب یهو پاهام میپره و بیدار میشم، صبحا انگار اصلا نخوابیدم و خسته ام",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    },
+    {
+      "id": "col_border_04",
+      "source": "synthetic_colloquial_sprint1",
+      "category": "border_overlap",
+      "query": "موقع عصبانیت دستام خیلی میلرزه ولی تو آرامش هم موقع نگه داشتن قاشق یکم لرزش دارم",
+      "gold_specialty": "neurology",
+      "expected_level": 0,
+      "review_status": "pending_clinical_review"
+    }
+  ]
+}

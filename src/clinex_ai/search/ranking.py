@@ -1,8 +1,10 @@
-"""Transparent Bayesian hybrid ranking formula (Phase 2, Step 3)."""
+"""Transparent Bayesian hybrid ranking, calibrated blending, and MMR reranking."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from clinex_ai.schemas.search import ScoreBreakdown
 
@@ -101,3 +103,163 @@ def compute_hybrid_score(
         availability_score=availability_score,
         hybrid_score=round(hybrid_score, 4),
     )
+
+
+def blend_retrieval_scores(
+    base_score: float | None,
+    expanded_score: float | None,
+    *,
+    base_weight: float = 0.70,
+    expansion_weight: float = 0.30,
+    expanded_only_weight: float = 0.60,
+) -> float:
+    """Calibrated weighted merge of base and expanded retrieval hits (resolves Decision 08).
+
+    - Both base & expanded present: ``base_weight * base + expansion_weight * expanded``.
+    - Only base present: preserve ``base`` so strong exact hits are not penalized for falling
+      outside the expansion candidate window.
+    - Only expanded present: scale by ``expanded_only_weight`` so noisy expansions cannot beat
+      strong base matches while genuine multi-hop clinical matches still surface.
+    """
+    if base_score is not None and expanded_score is not None:
+        return clamp_unit(base_weight * base_score + expansion_weight * expanded_score)
+    if base_score is not None:
+        return clamp_unit(base_score)
+    if expanded_score is not None:
+        return clamp_unit(expanded_only_weight * expanded_score)
+    return 0.0
+
+
+def _extract_diversity_tokens(doc: Any) -> frozenset[str]:
+    """Extract normalized clinical-focus tokens from a doctor's profile card/metadata."""
+    tokens: set[str] = set()
+    card = getattr(doc, "clinical_card_json", None)
+    if isinstance(card, dict):
+        clean_card = card.get("clean_card")
+        if isinstance(clean_card, dict):
+            for key in ("subspecialties", "clinical_focus", "conditions_treated"):
+                entries = clean_card.get(key)
+                if isinstance(entries, list):
+                    for entry in entries:
+                        for tok in str(entry).split():
+                            if len(tok) >= 3:
+                                tokens.add(tok)
+    if not tokens:
+        meta = getattr(doc, "metadata_json", None)
+        if isinstance(meta, dict):
+            subs = meta.get("subspecialties")
+            if isinstance(subs, list):
+                for entry in subs:
+                    for tok in str(entry).split():
+                        if len(tok) >= 3:
+                            tokens.add(tok)
+    if not tokens:
+        bio = getattr(doc, "bio", None)
+        if isinstance(bio, str):
+            for tok in bio.split():
+                if len(tok) >= 3:
+                    tokens.add(tok)
+    if not tokens:
+        slug = getattr(doc, "specialty_slug", None)
+        if isinstance(slug, str) and slug:
+            tokens.add(slug)
+    return frozenset(tokens)
+
+
+def _token_jaccard(a: frozenset[str], b: frozenset[str]) -> float:
+    if not a or not b:
+        return 0.0
+    union = len(a | b)
+    return (len(a & b) / union) if union else 0.0
+
+
+def _mmr_select_tier(
+    tier: Sequence[tuple[ScoreBreakdown, Any]],
+    *,
+    limit: int,
+    lambda_mult: float,
+) -> list[tuple[ScoreBreakdown, Any]]:
+    """Apply Maximal Marginal Relevance inside a single priority tier."""
+    if len(tier) <= 1 or limit <= 1 or lambda_mult >= 1.0:
+        return list(tier[:limit])
+
+    pool_size = min(len(tier), max(limit * 4, 30))
+    pool = list(tier[:pool_size])
+    tokens_by_idx = [_extract_diversity_tokens(doc) for _, doc in pool]
+
+    selected_indices: list[int] = [0]
+    remaining = set(range(1, len(pool)))
+    target = min(limit, len(pool))
+
+    while len(selected_indices) < target and remaining:
+        best_idx = -1
+        best_mmr = -1e9
+        for idx in sorted(remaining):
+            rel = pool[idx][0].hybrid_score
+            max_sim = max(
+                _token_jaccard(tokens_by_idx[idx], tokens_by_idx[s_idx])
+                for s_idx in selected_indices
+            )
+            mmr_score = lambda_mult * rel - (1.0 - lambda_mult) * max_sim
+            if mmr_score > best_mmr:
+                best_mmr = mmr_score
+                best_idx = idx
+        if best_idx < 0:
+            break
+        selected_indices.append(best_idx)
+        remaining.remove(best_idx)
+
+    return [pool[idx] for idx in selected_indices]
+
+
+def apply_mmr_rerank(
+    ranked_candidates: Sequence[tuple[ScoreBreakdown, Any]],
+    *,
+    limit: int,
+    lambda_mult: float = 0.80,
+    online_priority_flipped: bool = False,
+    urgent_quality_floor: float = URGENT_ONLINE_QUALITY_FLOOR,
+) -> list[tuple[ScoreBreakdown, Any]]:
+    """Rerank sorted candidates with MMR diversity while preserving Decision 05 tiering.
+
+    When ``online_priority_flipped=True`` (Level 2/3), candidates are partitioned into:
+    1. Qualified online specialists (``is_online`` and ``semantic_score >= urgent_quality_floor``)
+    2. All remaining specialists
+    MMR runs strictly inside each tier so offline or below-floor online doctors can never leapfrog
+    qualified online specialists.
+    """
+    if limit <= 0 or not ranked_candidates:
+        return []
+    if len(ranked_candidates) <= 1 or limit == 1 or lambda_mult >= 1.0:
+        return list(ranked_candidates[:limit])
+
+    clamped_lambda = clamp_unit(lambda_mult)
+    if not online_priority_flipped:
+        return _mmr_select_tier(
+            ranked_candidates,
+            limit=limit,
+            lambda_mult=clamped_lambda,
+        )
+
+    qualified_online: list[tuple[ScoreBreakdown, Any]] = []
+    other_candidates: list[tuple[ScoreBreakdown, Any]] = []
+    for pair in ranked_candidates:
+        scores, doc = pair
+        if bool(getattr(doc, "is_online", False)) and scores.semantic_score >= urgent_quality_floor:
+            qualified_online.append(pair)
+        else:
+            other_candidates.append(pair)
+
+    top_tier = _mmr_select_tier(
+        qualified_online,
+        limit=limit,
+        lambda_mult=clamped_lambda,
+    )
+    if len(top_tier) >= limit:
+        return top_tier
+    remainder = _mmr_select_tier(
+        other_candidates,
+        limit=limit - len(top_tier),
+        lambda_mult=clamped_lambda,
+    )
+    return top_tier + remainder
