@@ -778,6 +778,143 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
             self.assertTrue(urgent.triage is not None and urgent.triage.online_priority_flipped)
             self.assertEqual(urgent.items[0].doctor.external_id, "n-low")
 
+    def test_sprint_1_5_confidence_gate_non_clinical_negation_and_high_conf_tie(self) -> None:
+        from clinex_ai.schemas.clinical import LLMClinicalSignals, MedicationCheckResult
+        from clinex_ai.search.confidence_gate import evaluate_confidence_gate
+
+        empty_med = MedicationCheckResult(mentions=[], has_ambiguous_medication=False)
+        plain_sig = LLMClinicalSignals(complaint_domain="psychology")
+
+        # Everyday non-clinical negations must NOT falsely escalate
+        for non_clinical_q in (
+            "دیگه خبری از روابط عاشقانه قبل نیست",
+            "الان هیچ مشکلی ندارم و فقط راهنمایی میخوام",
+            "توی نه گفتن به دیگران مشکل دارم",
+        ):
+            gate = evaluate_confidence_gate(
+                query_text=non_clinical_q,
+                initial_top_score=0.72,
+                specialty_top_scores={"psychology": 0.72, "psychiatry": 0.50},
+                medication_check=empty_med,
+                deterministic_signals=plain_sig,
+            )
+            self.assertFalse(gate.escalate_to_llm, msg=non_clinical_q)
+            self.assertNotIn("multi_complaint_or_negation", gate.triggered_conditions)
+
+        # Genuine clinical/contrastive negation and negated_conditions MUST still escalate
+        for clinical_q, sig in (
+            ("میگرن ندارم ولی سرم تیر میکشه", plain_sig),
+            ("بدون سردرد ولی سرگیجه دارم", plain_sig),
+            ("نه تشنج نه تب دارم", plain_sig),
+            (
+                "حالم بهتره",
+                LLMClinicalSignals(complaint_domain="neurology", negated_conditions=["سردرد"]),
+            ),
+        ):
+            gate = evaluate_confidence_gate(
+                query_text=clinical_q,
+                initial_top_score=0.80,
+                specialty_top_scores={"neurology": 0.80, "psychiatry": 0.50},
+                medication_check=empty_med,
+                deterministic_signals=sig,
+                local_bridge_confidence=0.85,
+                local_bridge_specialty_margin=0.50,
+                has_medication_specialty_clue=True,
+                top1_specialty="neurology",
+                local_bridge_top_specialty="neurology",
+                medication_top_specialty="neurology",
+            )
+            self.assertTrue(gate.escalate_to_llm, msg=clinical_q)
+            self.assertIn("multi_complaint_or_negation", gate.triggered_conditions)
+
+        # High-confidence tight tie resolves locally when bridge/med agrees with top-1
+        tie_resolved = evaluate_confidence_gate(
+            query_text="سردرد ضربان‌دار یک‌طرفه",
+            initial_top_score=0.72,
+            specialty_top_scores={"neurology": 0.72, "psychiatry": 0.69},
+            medication_check=empty_med,
+            deterministic_signals=LLMClinicalSignals(complaint_domain="neurology"),
+            local_bridge_confidence=0.40,
+            local_bridge_specialty_margin=0.25,
+            top1_specialty="neurology",
+            local_bridge_top_specialty="neurology",
+        )
+        self.assertFalse(tie_resolved.escalate_to_llm)
+
+        # Disagreement between top-1 and local bridge MUST still escalate on tight tie
+        tie_disagree = evaluate_confidence_gate(
+            query_text="سردرد ضربان‌دار یک‌طرفه",
+            initial_top_score=0.72,
+            specialty_top_scores={"psychiatry": 0.72, "neurology": 0.69},
+            medication_check=empty_med,
+            deterministic_signals=LLMClinicalSignals(complaint_domain="mixed"),
+            local_bridge_confidence=0.40,
+            local_bridge_specialty_margin=0.25,
+            top1_specialty="psychiatry",
+            local_bridge_top_specialty="neurology",
+        )
+        self.assertTrue(tie_disagree.escalate_to_llm)
+        self.assertIn("specialty_ambiguity_tie", tie_disagree.triggered_conditions)
+
+    def test_sprint_1_5_selective_sparse_fallback_and_seizure_bridge_isolation(self) -> None:
+        from unittest.mock import patch
+
+        from clinex_ai.knowledge.bridges import LocalClinicalBridgeMatcher
+        from clinex_ai.schemas.search import DoctorSemanticSearchRequest
+        from clinex_ai.search.vector_store import VectorHit
+
+        class _FailingEmbedder:
+            @property
+            def model_name(self) -> str:
+                return "failing-offline"
+
+            @property
+            def dimension(self) -> int:
+                return 4
+
+            def embed_passages(self, texts: Sequence[str]) -> list[list[float]]:
+                _ = texts
+                raise RuntimeError("offline")
+
+            def embed_query(self, text: str, *, already_cleaned: bool = False) -> list[float]:
+                _ = text, already_cleaned
+                raise RuntimeError("offline")
+
+        # 5-minute seizure query must NOT falsely pull ADHD card via "5 دقیقه"
+        matcher = LocalClinicalBridgeMatcher()
+        br = matcher.match("برادرم همین الان در حال تشنج فعال است و بیش از ۵ دقیقه تشنج کرده")
+        card_ids = [c.bridge_id for c in br.matched_cards]
+        self.assertIn("icd11_8A60_epilepsy_seizure", card_ids)
+        self.assertNotIn("icd11_6A05_adhd_dopamine", card_ids)
+
+        service = HybridDoctorSearchService(
+            vector_store=self.vector_store,
+            embedder=_FailingEmbedder(),
+            local_bridge_matcher=matcher,
+        )
+        with self.SessionLocal() as db:
+            # High base score (>= 0.72) and >= 8 hits -> skip 2nd sparse pass
+            high_hits = [VectorHit(doctor_id=i, score=0.80) for i in range(1, 10)]
+            with patch.object(
+                self.vector_store, "search_sparse_only", return_value=high_hits
+            ) as mock_sparse:
+                service.search(
+                    db,
+                    DoctorSemanticSearchRequest(query="سردرد ضربان‌دار و میگرن شدید دارم"),
+                )
+            self.assertEqual(mock_sparse.call_count, 1)
+
+            # Low base score (< 0.72) -> trigger 2nd selective sparse bridge pass
+            low_hits = [VectorHit(doctor_id=1, score=0.40)]
+            with patch.object(
+                self.vector_store, "search_sparse_only", return_value=low_hits
+            ) as mock_sparse_low:
+                service.search(
+                    db,
+                    DoctorSemanticSearchRequest(query="سردرد ضربان‌دار و میگرن شدید دارم"),
+                )
+            self.assertEqual(mock_sparse_low.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -73,8 +73,17 @@ _DEFAULT_GLOBAL_MEAN_RATING = 4.7
 _OUT_OF_DOMAIN_MAX_SCORE = 0.48
 _DEGRADED_SPARSE_URGENT_FLOOR = 0.30
 _MAX_LOCAL_SPARSE_EXPANSION_TERMS = 4
+_SPARSE_BRIDGE_FALLBACK_TOP_THRESHOLD = 0.72
+_SPARSE_BRIDGE_FALLBACK_MIN_HITS = 8
+_SPARSE_BRIDGE_FALLBACK_LIMIT = 60
 _PERSIAN_CHAR_RE_START = "\u0600"
 _PERSIAN_CHAR_RE_END = "\u06ff"
+
+
+def _top_specialty_slug(scores: dict[str, float]) -> str | None:
+    if not scores:
+        return None
+    return max(scores.items(), key=lambda item: (item[1], item[0]))[0]
 
 
 def _has_persian_chars(text: str) -> bool:
@@ -254,7 +263,7 @@ class HybridDoctorSearchService:
         async_vector_store: AsyncQdrantVectorStore | None = None,
         local_bridge_matcher: LocalClinicalBridgeMatcher | None = None,
         mmr_lambda: float = 0.80,
-        specialty_calibration_weight: float = 0.18,
+        specialty_calibration_weight: float = 0.22,
     ) -> None:
         self._vector_store = vector_store
         if async_vector_store is not None:
@@ -783,10 +792,13 @@ class HybridDoctorSearchService:
             )
             base_hit_scores = dict(hit_scores)
             base_top = max(base_hit_scores.values()) if base_hit_scores else 0.0
-            if bridge_expansion_query is not None and (base_top < 0.72 or len(hit_scores) < 10):
+            if bridge_expansion_query is not None and (
+                base_top < _SPARSE_BRIDGE_FALLBACK_TOP_THRESHOLD
+                or len(hit_scores) < _SPARSE_BRIDGE_FALLBACK_MIN_HITS
+            ):
                 bridge_hits = self._retrieve_sparse_fallback(
                     query_text=bridge_expansion_query,
-                    limit=min(candidate_limit, 60),
+                    limit=min(candidate_limit, _SPARSE_BRIDGE_FALLBACK_LIMIT),
                     specialty_slug=request.specialty_slug,
                 )
                 for did, sc in bridge_hits.items():
@@ -825,6 +837,9 @@ class HybridDoctorSearchService:
             local_bridge_confidence=bridge_result.top_score,
             local_bridge_specialty_margin=bridge_result.specialty_margin,
             has_medication_specialty_clue=bool(med_specialty_clues),
+            top1_specialty=_top_specialty_slug(specialty_top_scores),
+            local_bridge_top_specialty=_top_specialty_slug(bridge_result.specialty_prior_scores),
+            medication_top_specialty=_top_specialty_slug(med_specialty_clues),
         )
 
         active_signals = det_signals
@@ -1010,10 +1025,13 @@ class HybridDoctorSearchService:
             )
             base_hit_scores = dict(hit_scores)
             base_top = max(base_hit_scores.values()) if base_hit_scores else 0.0
-            if bridge_expansion_query is not None and (base_top < 0.72 or len(hit_scores) < 10):
+            if bridge_expansion_query is not None and (
+                base_top < _SPARSE_BRIDGE_FALLBACK_TOP_THRESHOLD
+                or len(hit_scores) < _SPARSE_BRIDGE_FALLBACK_MIN_HITS
+            ):
                 bridge_hits = await self._aretrieve_sparse_fallback(
                     query_text=bridge_expansion_query,
-                    limit=min(candidate_limit, 60),
+                    limit=min(candidate_limit, _SPARSE_BRIDGE_FALLBACK_LIMIT),
                     specialty_slug=request.specialty_slug,
                 )
                 for did, sc in bridge_hits.items():
@@ -1056,6 +1074,9 @@ class HybridDoctorSearchService:
             local_bridge_confidence=bridge_result.top_score,
             local_bridge_specialty_margin=bridge_result.specialty_margin,
             has_medication_specialty_clue=bool(med_specialty_clues),
+            top1_specialty=_top_specialty_slug(specialty_top_scores),
+            local_bridge_top_specialty=_top_specialty_slug(bridge_result.specialty_prior_scores),
+            medication_top_specialty=_top_specialty_slug(med_specialty_clues),
         )
 
         active_signals: LLMClinicalSignals = det_signals
