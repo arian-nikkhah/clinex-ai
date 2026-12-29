@@ -915,6 +915,139 @@ class TestPhase2RankingAndSearch(unittest.TestCase):
                 )
             self.assertEqual(mock_sparse_low.call_count, 2)
 
+    def test_sprint_2_bridge_confidence_gate_floor_and_mode_weights(self) -> None:
+        from clinex_ai.search.service import (
+            _DENSE_SPECIALTY_CALIBRATION_WEIGHT,
+            _SPARSE_SPECIALTY_CALIBRATION_WEIGHT,
+            _combine_specialty_affinities,
+        )
+
+        # Weak noisy bridge hit (0.18, col_neuro_08 root cause) yields ZERO boost
+        weak_aff = _combine_specialty_affinities(
+            {"psychiatry": 0.98, "psychology": 0.90, "neurology": 0.15},
+            {},
+            bridge_confidence=0.18,
+        )
+        self.assertEqual(weak_aff, {})
+
+        # Boundary 0.30 still yields ZERO boost; 0.75 reaches full 1.0 scale
+        floor_aff = _combine_specialty_affinities(
+            {"neurology": 0.95},
+            {},
+            bridge_confidence=0.30,
+        )
+        self.assertEqual(floor_aff, {})
+        full_aff = _combine_specialty_affinities(
+            {"neurology": 0.95},
+            {},
+            bridge_confidence=0.75,
+        )
+        self.assertAlmostEqual(full_aff["neurology"], 0.95, places=4)
+
+        # WHO ATC medication clues stay full strength even when bridge confidence is weak
+        med_aff = _combine_specialty_affinities(
+            {"psychiatry": 0.98},
+            {"neurology": 0.95},
+            bridge_confidence=0.18,
+        )
+        self.assertAlmostEqual(med_aff["neurology"], 0.95, places=4)
+        self.assertNotIn("psychiatry", med_aff)
+
+        # Dense mode weight is gentler (0.12) than degraded sparse weight (0.22)
+        self.assertAlmostEqual(_DENSE_SPECIALTY_CALIBRATION_WEIGHT, 0.12, places=4)
+        self.assertAlmostEqual(_SPARSE_SPECIALTY_CALIBRATION_WEIGHT, 0.22, places=4)
+
+    def test_sprint_2_outbound_llm_receives_scrubbed_pii_only(self) -> None:
+        from typing import Any
+
+        from clinex_ai.schemas.search import DoctorSemanticSearchRequest
+
+        captured_prompts: list[str] = []
+
+        class _CapturingLLM:
+            @property
+            def model_name(self) -> str:
+                return "mock-pii-audit-llm"
+
+            def complete_json(
+                self,
+                system_prompt: str,
+                user_prompt: str,
+                *,
+                timeout_seconds: float | None = None,
+                max_tokens: int = 512,
+                temperature: float = 0.0,
+            ) -> dict[str, Any]:
+                _ = system_prompt, timeout_seconds, max_tokens, temperature
+                captured_prompts.append(user_prompt)
+                return {
+                    "complaint_domain": "neurology",
+                    "onset_speed": "unspecified",
+                    "neuro_red_flags": [],
+                    "psych_risk_signals": [],
+                    "is_persian_colloquial_hyperbole": False,
+                    "clinical_expansion_terms": ["میگرن"],
+                    "negated_conditions": [],
+                    "multi_complaint": False,
+                }
+
+            async def acomplete_json(
+                self,
+                system_prompt: str,
+                user_prompt: str,
+                *,
+                timeout_seconds: float | None = None,
+                max_tokens: int = 512,
+                temperature: float = 0.0,
+            ) -> dict[str, Any]:
+                return self.complete_json(
+                    system_prompt,
+                    user_prompt,
+                    timeout_seconds=timeout_seconds,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                )
+
+        with self.SessionLocal() as db:
+            sync_doctors_to_qdrant(db, self.vector_store, self.embedder)
+
+        search_service = HybridDoctorSearchService(
+            vector_store=self.vector_store,
+            embedder=self.embedder,
+            online_llm=_CapturingLLM(),
+            confidence_gate_min_score=0.99,  # force escalation so LLM receives payload
+        )
+        raw_phone = "09123456789"
+        raw_nid = "0010350829"
+        query = (
+            f"میگرن ندارم ولی سرم تیر میکشه، قرص پرانول میخورم، "
+            f"شماره‌ام {raw_phone} و کد ملی {raw_nid}"
+        )
+        with self.SessionLocal() as db:
+            search_service.search(db, DoctorSemanticSearchRequest(query=query))
+        self.assertEqual(len(captured_prompts), 1)
+        sent = captured_prompts[0]
+        self.assertNotIn(raw_phone, sent)
+        self.assertNotIn(raw_nid, sent)
+        self.assertIn("[PHONE_REDACTED]", sent)
+        self.assertIn("[NATIONAL_ID_REDACTED]", sent)
+        self.assertIn("پرانول", sent)
+        self.assertIn("میگرن", sent)
+
+        # Verify async path scrubs identically
+        captured_prompts.clear()
+
+        async def _run_async() -> None:
+            async with self.AsyncSessionLocal() as adb:
+                await search_service.asearch(adb, DoctorSemanticSearchRequest(query=query))
+
+        asyncio.run(_run_async())
+        self.assertEqual(len(captured_prompts), 1)
+        self.assertNotIn(raw_phone, captured_prompts[0])
+        self.assertNotIn(raw_nid, captured_prompts[0])
+        self.assertIn("[PHONE_REDACTED]", captured_prompts[0])
+        self.assertIn("[NATIONAL_ID_REDACTED]", captured_prompts[0])
+
 
 if __name__ == "__main__":
     unittest.main()

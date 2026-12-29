@@ -35,6 +35,7 @@ from clinex_ai.nlp.medication_engine import (
     MedicationAwarenessEngine,
     infer_medication_specialty_clues,
 )
+from clinex_ai.nlp.pii_scrubber import scrub_patient_pii
 from clinex_ai.nlp.spell_shield import GeneralSpellShield
 from clinex_ai.providers.base import LLMProvider
 from clinex_ai.schemas.clinical import DoctorClinicalEnrichment, LLMClinicalSignals
@@ -73,6 +74,10 @@ _DEFAULT_GLOBAL_MEAN_RATING = 4.7
 _OUT_OF_DOMAIN_MAX_SCORE = 0.48
 _DEGRADED_SPARSE_URGENT_FLOOR = 0.30
 _MAX_LOCAL_SPARSE_EXPANSION_TERMS = 4
+_BRIDGE_CONFIDENCE_FLOOR = 0.30
+_BRIDGE_CONFIDENCE_SPAN = 0.45
+_DENSE_SPECIALTY_CALIBRATION_WEIGHT = 0.12
+_SPARSE_SPECIALTY_CALIBRATION_WEIGHT = 0.22
 _SPARSE_BRIDGE_FALLBACK_TOP_THRESHOLD = 0.72
 _SPARSE_BRIDGE_FALLBACK_MIN_HITS = 8
 _SPARSE_BRIDGE_FALLBACK_LIMIT = 60
@@ -96,8 +101,17 @@ def _combine_specialty_affinities(
     *,
     bridge_confidence: float = 1.0,
 ) -> dict[str, float]:
-    """Dynamically fuse confidence-scaled local bridge priors and ATC medication clues."""
-    bridge_scale = clamp_unit(0.45 + 0.55 * clamp_unit(bridge_confidence))
+    """Dynamically fuse confidence-gated local bridge priors and ATC medication clues.
+
+    Bridge hits below ``_BRIDGE_CONFIDENCE_FLOOR`` (0.30) receive ``0.0`` scale so weak/noisy
+    bridge matches can never hijack strong dense embeddings (Decision 10 col_neuro_08 fix).
+    Above 0.30, scale ramps smoothly to 1.0 at 0.75. WHO ATC medication clues stay full strength.
+    """
+    conf = clamp_unit(bridge_confidence)
+    if conf < _BRIDGE_CONFIDENCE_FLOOR:
+        bridge_scale = 0.0
+    else:
+        bridge_scale = clamp_unit((conf - _BRIDGE_CONFIDENCE_FLOOR) / _BRIDGE_CONFIDENCE_SPAN)
     combined: dict[str, float] = {}
     for slug in set(bridge_priors) | set(med_clues):
         b_val = clamp_unit(float(bridge_priors.get(slug, 0.0))) * bridge_scale
@@ -263,7 +277,9 @@ class HybridDoctorSearchService:
         async_vector_store: AsyncQdrantVectorStore | None = None,
         local_bridge_matcher: LocalClinicalBridgeMatcher | None = None,
         mmr_lambda: float = 0.80,
-        specialty_calibration_weight: float = 0.22,
+        specialty_calibration_weight: float | None = None,
+        dense_specialty_calibration_weight: float = _DENSE_SPECIALTY_CALIBRATION_WEIGHT,
+        sparse_specialty_calibration_weight: float = _SPARSE_SPECIALTY_CALIBRATION_WEIGHT,
     ) -> None:
         self._vector_store = vector_store
         if async_vector_store is not None:
@@ -306,7 +322,13 @@ class HybridDoctorSearchService:
             else LocalClinicalBridgeMatcher()
         )
         self._mmr_lambda = clamp_unit(mmr_lambda)
-        self._specialty_calibration_weight = max(0.0, min(0.35, specialty_calibration_weight))
+        self._specialty_calibration_weight_override: float | None = (
+            max(0.0, min(0.35, specialty_calibration_weight))
+            if specialty_calibration_weight is not None
+            else None
+        )
+        self._dense_calibration_weight = max(0.0, min(0.35, dense_specialty_calibration_weight))
+        self._sparse_calibration_weight = max(0.0, min(0.35, sparse_specialty_calibration_weight))
 
     @property
     def alias_target(self) -> str:
@@ -549,11 +571,20 @@ class HybridDoctorSearchService:
                 items=[],
             )
 
+        calibration_weight = (
+            self._specialty_calibration_weight_override
+            if self._specialty_calibration_weight_override is not None
+            else (
+                self._sparse_calibration_weight
+                if degraded_mode
+                else self._dense_calibration_weight
+            )
+        )
         calibrated_scores = _apply_specialty_routing_calibration(
             hit_scores,
             doctors_by_id,
             specialty_affinities or {},
-            calibration_weight=self._specialty_calibration_weight,
+            calibration_weight=calibration_weight,
             specialty_filter_active=request.specialty_slug is not None,
         )
         urgent_floor = (
@@ -843,16 +874,20 @@ class HybridDoctorSearchService:
         )
 
         active_signals = det_signals
+        pii_scrub_result = scrub_patient_pii(effective_query)
+        outbound_query = (
+            pii_scrub_result.scrubbed_text if pii_scrub_result.pii_detected else effective_query
+        )
         if gate_result.escalate_to_llm and self._online_llm is not None:
             active_signals, llm_fo = extract_signals_with_llm(
-                effective_query,
+                outbound_query,
                 self._online_llm,
                 timeout_seconds=self._online_llm_timeout,
             )
             fail_open_triggered = fail_open_triggered or llm_fo
 
         if active_signals.clinical_expansion_terms and hit_scores and query_vector is not None:
-            expansion_text = f"{effective_query} | " + " ".join(
+            expansion_text = f"{outbound_query} | " + " ".join(
                 active_signals.clinical_expansion_terms
             )
             if self._spell_shield.validate_rewrite_preserves_entities(
@@ -1080,6 +1115,10 @@ class HybridDoctorSearchService:
         )
 
         active_signals: LLMClinicalSignals = det_signals
+        pii_scrub_result = scrub_patient_pii(effective_query)
+        outbound_query = (
+            pii_scrub_result.scrubbed_text if pii_scrub_result.pii_detected else effective_query
+        )
         skip_online_llm_shared_outage = (
             degraded_reason == "embedding_fallback_sparse"
             and _shares_upstream_gateway(self._embedder, self._online_llm)
@@ -1096,7 +1135,7 @@ class HybridDoctorSearchService:
                 t0 = time.perf_counter()
                 llm_key = build_versioned_cache_key(
                     namespace="llm",
-                    normalized_query=effective_query,
+                    normalized_query=outbound_query,
                     model_name=self._online_llm.model_name,
                     alias_target=self._alias_target,
                     enrichment_version=self._enrichment_version,
@@ -1110,7 +1149,7 @@ class HybridDoctorSearchService:
                         cached_sig = None
                 if cached_sig is None:
                     active_signals, llm_fo = await aextract_signals_with_llm(
-                        effective_query,
+                        outbound_query,
                         self._online_llm,
                         timeout_seconds=self._online_llm_timeout,
                     )
@@ -1122,7 +1161,7 @@ class HybridDoctorSearchService:
                 stages["online_llm_ms"] = (time.perf_counter() - t0) * 1000
 
         if active_signals.clinical_expansion_terms and hit_scores and query_vector is not None:
-            expansion_text = f"{effective_query} | " + " ".join(
+            expansion_text = f"{outbound_query} | " + " ".join(
                 active_signals.clinical_expansion_terms
             )
             if self._spell_shield.validate_rewrite_preserves_entities(
