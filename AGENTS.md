@@ -4,9 +4,10 @@
 
 ## 1. Non-Negotiable Red Lines
 
+- **EMERGENCY TRIAGE SCOPE FREEZE:** Minimal baseline is complete and locked. Do NOT propose, plan, or implement deeper emergency/red-flag triage work until explicit product-manager unfreeze. Focus 100% on core symptom-to-doctor matching accuracy and speed.
 - **Clinical Safety (`clinex_ai.schemas`):** `is_diagnosis = False`, `is_prescription = False`, `blocks_user_flow = False` on `115`/`123` banners, `auto_modified_count == 0`, `requires_confirmation = True`, `confirmed_by_patient = True` on saved intake meds, and `patient_approved = True` to finalize intake summaries.
 - **Privacy & Secrets:** `0` PII/secrets committed or logged (`telemetry_events` hashes only). Never read, print, or commit `.env`, `data/raw_sources/`, or `docs/PERSONAL_GUIDE_FA.md`.
-- **Cost & Locks:** `$0.0` extra paid API calls on the `291` doctors; keep tests 100% offline. Obey `Decision 07` (`legacy ref: ADR-007`, no pure-regex triage expansion) and `docs/PROTECTED_FILES_LOCK.json` (`HARD_LOCK` files immutable without an approved Waiver).
+- **Cost & Locks:** `$0.0` extra paid API calls on the `291` doctors; keep tests 100% offline. Obey `Decision 07` & `Decision 09` (`legacy ref: ADR-007`, no pure-regex triage expansion; `HARD_LOCK` frozen with zero active waivers) and `docs/PROTECTED_FILES_LOCK.json` (`HARD_LOCK` files immutable without an approved Waiver).
 - **Language:** `100%` English in source, tests, docs, CI, and PRs (`0` Persian outside clinical test fixtures/prompts).
 
 ### Exact Verification Commands (CI Parity)

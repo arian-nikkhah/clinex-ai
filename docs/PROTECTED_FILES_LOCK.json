@@ -24,14 +24,14 @@
     {
       "path": "src/clinex_ai/nlp/negation.py",
       "lock_level": "HARD_LOCK",
-      "sha256": "fc00a13184755f9135315e515aaf2b21a6227390db0adb863a91d468ba8e5610",
-      "reason": "Frozen regex baseline for Persian clinical negation detection."
+      "sha256": "14d32614c9c35b9cdf1247f25c3e924e582958c17302a87caf74ea8264f3b0f4",
+      "reason": "Frozen Minimal V1 Baseline for Persian clinical negation detection (Decision 09)."
     },
     {
       "path": "src/clinex_ai/triage/signal_extractor.py",
       "lock_level": "HARD_LOCK",
-      "sha256": "cac9f677ff46e86b2783db120a42bc839f168656bee77cec6cc024a42cda66a7",
-      "reason": "Frozen baseline deterministic clinical signal extractor."
+      "sha256": "d67422b787f8497a245c8d458bb3551eec44b74948868c08bfcccbd5064af73d",
+      "reason": "Frozen Minimal V1 Baseline deterministic clinical signal extractor (Decision 09)."
     },
     {
       "path": "alembic/versions/0001_phase_a_initial_schema.py",
@@ -58,18 +58,5 @@
       "reason": "Frozen production infrastructure, async, security, and observability contract snapshot."
     }
   ],
-  "waivers": [
-    {
-      "waiver_id": "hybrid-clinical-triage-guardrails-upgrade",
-      "paths": [
-        "src/clinex_ai/nlp/negation.py",
-        "src/clinex_ai/triage/signal_extractor.py"
-      ],
-      "decision_ref": "Decision 07 (legacy ref: ADR-007) in docs/ARCHITECTURE_DECISIONS.md",
-      "owner": "Role 3 — Clinical Safety, NLP & Med-Guard",
-      "created_on": "2026-12-29",
-      "expires_on": "2027-01-12",
-      "exit_criteria": "Unseen blind adversarial triage evaluation achieves 0 missed Level 3 emergencies, full offline CI passes with 0 errors, updated SHA-256 hashes are re-locked in docs/PROTECTED_FILES_LOCK.json, and this waiver is removed."
-    }
-  ]
+  "waivers": []
 }

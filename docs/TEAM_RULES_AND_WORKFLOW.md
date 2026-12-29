@@ -46,7 +46,7 @@ Measure real engineering safety rather than vanity line or test counts:
 
 | Metric | Target | Signal Source |
 | :--- | :---: | :--- |
-| **Blind Adversarial Level-3 Miss Rate** | `0%` | Fresh blind adversarial eval runs (`eval/blind_*.json`) |
+| **Blind Adversarial Level-3 Miss Rate** | `0%` (post-V1, deferred per Decision 09) | Fresh blind adversarial eval runs (`eval/blind_*.json`, post-V1, deferred per Decision 09) |
 | **Un-locked Escaped Defect Classes / Sprint** | `0` | PR Compound Engineering reflections + post-merge bugs |
 | **Active / Expired `HARD_LOCK` Waivers** | `<= 2` active, `0` expired | `PROTECTED_FILES_LOCK.json` (`test_docs_and_locks.py`) |
 | **CI Drift & Parity Gate Pass Rate** | `100%` before merge | `.github/workflows/ci.yml` (`ruff`, `mypy`, `pytest`) |

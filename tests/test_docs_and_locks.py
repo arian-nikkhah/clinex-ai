@@ -60,7 +60,6 @@ DOC_LINE_BUDGET_SPECS: tuple[tuple[str, int, bool], ...] = (
 EXPECTED_SCHEMA_VERSION = "1.0"
 EXPECTED_HASH_MODE = "sha256_lf_normalized"
 EXPECTED_BASELINE_COMMIT = "26c6095"
-EXPECTED_ACTIVE_WAIVER_ID = "hybrid-clinical-triage-guardrails-upgrade"
 MAX_WAIVER_DAYS = 14
 
 REQUIRED_HARD_LOCK: frozenset[str] = frozenset(
@@ -477,11 +476,27 @@ def test_lock_manifest_registers_required_entries() -> None:
 
 
 def test_lock_manifest_waivers_are_valid_and_bounded() -> None:
-    """Check (3): manifest waivers target waivable HARD_LOCK paths within <= 14 days."""
+    """Check (3): manifest waivers pass governance checks and zero active waivers remain."""
     manifest = _load_manifest()
     waiver_ids = _validate_waivers(manifest)
-    assert EXPECTED_ACTIVE_WAIVER_ID in waiver_ids, (
-        f"Expected active waiver '{EXPECTED_ACTIVE_WAIVER_ID}' in PROTECTED_FILES_LOCK.json."
+    assert waiver_ids == [], (
+        f"Expected zero active waivers while emergency triage scope is frozen, got: {waiver_ids}"
+    )
+
+
+def test_emergency_triage_scope_freeze_documented() -> None:
+    """Check (14): AGENTS.md and ARCHITECTURE_DECISIONS.md record Decision 09 scope freeze."""
+    assert AGENTS_PATH.is_file(), f"Missing {AGENTS_PATH}"
+    assert DECISIONS_PATH.is_file(), f"Missing {DECISIONS_PATH}"
+
+    agents_text = AGENTS_PATH.read_text(encoding="utf-8")
+    decisions_text = DECISIONS_PATH.read_text(encoding="utf-8")
+
+    assert "EMERGENCY TRIAGE SCOPE FREEZE" in agents_text, (
+        "AGENTS.md must prominently state 'EMERGENCY TRIAGE SCOPE FREEZE'."
+    )
+    assert "Decision 09" in decisions_text, (
+        "docs/ARCHITECTURE_DECISIONS.md must record 'Decision 09'."
     )
 
 
@@ -1245,3 +1260,29 @@ def test_mutation_proof_human_readable_doc_naming_guardrail(
         with pytest.raises(AssertionError, match=re.escape(bad_name)):
             test_docs_follow_human_readable_naming_standard()
         bad_file.unlink()
+
+
+def test_mutation_proof_emergency_triage_scope_freeze_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (m): removing scope freeze notice or Decision 09 fails check (14)."""
+    fake_agents = tmp_path / "AGENTS.md"
+    fake_decisions = tmp_path / "ARCHITECTURE_DECISIONS.md"
+    monkeypatch.setattr(sys.modules[__name__], "AGENTS_PATH", fake_agents)
+    monkeypatch.setattr(sys.modules[__name__], "DECISIONS_PATH", fake_decisions)
+
+    # Positive control passes
+    fake_agents.write_text("- **EMERGENCY TRIAGE SCOPE FREEZE:** Locked.\n", encoding="utf-8")
+    fake_decisions.write_text("## Decision 09: Scope Freeze\n", encoding="utf-8")
+    test_emergency_triage_scope_freeze_documented()
+
+    # Case 1: missing freeze line in AGENTS.md fails
+    fake_agents.write_text("# Agents\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="EMERGENCY TRIAGE SCOPE FREEZE"):
+        test_emergency_triage_scope_freeze_documented()
+
+    # Case 2: missing Decision 09 in ARCHITECTURE_DECISIONS.md fails
+    fake_agents.write_text("- **EMERGENCY TRIAGE SCOPE FREEZE:** Locked.\n", encoding="utf-8")
+    fake_decisions.write_text("# Decisions\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="Decision 09"):
+        test_emergency_triage_scope_freeze_documented()

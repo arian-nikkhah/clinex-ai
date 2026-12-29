@@ -19,9 +19,10 @@
 | `Decision 05` | Monotonic Urgent Online Priority Flip Formula (`legacy ref: ADR-005`) | Accepted | [CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md](contracts/CLINICAL_SEARCH_AND_SAFETY_CONTRACT.md) |
 | `Decision 06` | Exact Versioned SHA-256 Redis Hash Cache (`legacy ref: ADR-006`) | Accepted | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) |
 | `Decision 06 (Rejected)` | Speculative Semantic Caching for Clinical Search (`legacy ref: ADR-006R`) | **Rejected** | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) |
-| `Decision 07` | Three-Layer Hybrid Clinical Triage Guardrails & Regex Baseline Freeze (`legacy ref: ADR-007`) | Accepted | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) |
+| `Decision 07` | Three-Layer Hybrid Clinical Triage Guardrails & Regex Baseline Freeze (`legacy ref: ADR-007`) | Accepted (Deferred — Post-V1) | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) |
 | `Decision 07 (Rejected)` | Pure-Regex Clinical Triage Expansion (`legacy ref: ADR-007R`) | **Rejected** | [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md) |
 | `Decision 08 (Rejected)` | Unweighted Max Retrieval Score Blending (`legacy ref: ADR-008R`) | **Rejected** | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) |
+| Decision 09 | Minimal Emergency Triage Baseline & Scope Freeze Until Post-V1 Core Matching | Accepted | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) |
 
 ---
 
@@ -82,9 +83,18 @@
 ## Decision 07: Three-Layer Hybrid Clinical Triage Guardrails & Regex Baseline Freeze (legacy ref: ADR-007)
 
 - **Context:** While clause-boundary Persian negation passed `54/54` external-judge cases (`b76816a`), two independent blind adversarial sets proved a hard lexical ceiling for pure regex on unconstrained colloquial Persian, metaphors, and multi-turn replies (`Decision 07 (Rejected)`).
-- **Decision:** Freeze [negation.py](../src/clinex_ai/nlp/negation.py) and [signal_extractor.py](../src/clinex_ai/triage/signal_extractor.py) at the NEON-approved `54/54` baseline (plus clinical noun whitelist) under `HARD_LOCK` in [PROTECTED_FILES_LOCK.json](PROTECTED_FILES_LOCK.json), unlockable only via a time-boxed Waiver ([TEAM_RULES_AND_WORKFLOW.md](TEAM_RULES_AND_WORKFLOW.md)). Implement three-layer hybrid guardrails under active waiver `hybrid-clinical-triage-guardrails-upgrade`: (1) `<1ms` Layer-1 safety floor + word-order-independent high-recall risk-root trigger, (2) selective Layer-2 `LLMClinicalSignals` semantic judge for ~`10–15%` flagged inputs, and (3) deterministic Layer-3 `rules_engine.py` policy with a non-blocking precautionary `115` Fail-Safe banner if the LLM API fails while a risk root is active.
+- **Decision:** Freeze [negation.py](../src/clinex_ai/nlp/negation.py) and [signal_extractor.py](../src/clinex_ai/triage/signal_extractor.py) at the NEON-approved `54/54` baseline (plus clinical noun whitelist) under `HARD_LOCK` in [PROTECTED_FILES_LOCK.json](PROTECTED_FILES_LOCK.json), unlockable only via a time-boxed Waiver ([TEAM_RULES_AND_WORKFLOW.md](TEAM_RULES_AND_WORKFLOW.md)). Target architecture specifies three-layer hybrid guardrails: (1) `<1ms` Layer-1 safety floor + word-order-independent high-recall risk-root trigger, (2) selective Layer-2 `LLMClinicalSignals` semantic judge for ~`10–15%` flagged inputs, and (3) deterministic Layer-3 `rules_engine.py` policy with a non-blocking precautionary `115` Fail-Safe banner if the LLM API fails while a risk root is active. Deeper implementation is **deferred per `Decision 09`** until post-V1 core matching matures; `HARD_LOCK` currently carries zero active waivers.
 - **Consequences:** Protects the verified baseline from hidden regex overfitting while defining an auditable architecture targeting `0` missed Level 3 emergencies on fresh blind sets.
 - **References:** [PRODUCTION_INFRASTRUCTURE_CONTRACT.md](contracts/PRODUCTION_INFRASTRUCTURE_CONTRACT.md), [persian_negation_triage_cases.json](../tests/fixtures/persian_negation_triage_cases.json).
+
+---
+
+## Decision 09: Minimal Emergency Triage Baseline & Scope Freeze Until Post-V1 Core Matching
+
+- **Context:** System is pre-public launch; product priority is 100% on core symptom-to-doctor matching accuracy and speed rather than open-ended edge-case triage work.
+- **Decision:** Finalize `minimal_baseline_v1` offline (`blocks_user_flow = False`, `54/54` fixture preserved, clean `FutureSemanticTriageHook` / `NoOpSemanticTriageHook` seam on `TriageDecision`), close waiver `hybrid-clinical-triage-guardrails-upgrade` (`waivers = []`), re-lock `negation.py` and `signal_extractor.py` under `HARD_LOCK`, and **defer** deep implementation of `Decision 07` until explicit PM unfreeze post-V1.
+- **Consequences:** Zero extra API cost; clean future extension seam without breaking APIs; current branch unblocked for clean merge to `main` and 100% focus on core symptom-to-doctor matching.
+- **References:** [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md), [PROTECTED_FILES_LOCK.json](PROTECTED_FILES_LOCK.json), [rules_engine.py](../src/clinex_ai/triage/rules_engine.py).
 
 ---
 
