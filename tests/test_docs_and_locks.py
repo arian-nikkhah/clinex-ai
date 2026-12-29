@@ -21,6 +21,7 @@ import clinex_ai.db.models  # noqa: F401 — ensure all ORM models register on B
 import clinex_ai.knowledge.bridges as bridges_mod
 import clinex_ai.nlp.medication_engine as medication_mod
 import clinex_ai.schemas as schemas
+import clinex_ai.search.confidence_gate as confidence_gate_mod
 import clinex_ai.search.ranking as ranking_mod
 from clinex_ai.db.base import Base
 from clinex_ai.main import app
@@ -49,7 +50,17 @@ MATCHING_CORE_SYMBOLS: tuple[tuple[Any, str], ...] = (
     (medication_mod, "infer_medication_specialty_clues"),
     (ranking_mod, "blend_retrieval_scores"),
     (ranking_mod, "apply_mmr_rerank"),
+    (confidence_gate_mod, "evaluate_confidence_gate"),
 )
+ACTIVE_ENGLISH_DOC_ATTRS: tuple[str, ...] = (
+    "AGENTS_PATH",
+    "README_PATH",
+    "TEAM_RULES_PATH",
+    "DOC_MAP_PATH",
+    "SYSTEM_ARCH_PATH",
+    "DECISIONS_PATH",
+)
+_PERSIAN_CHAR_RE = re.compile(r"[\u0600-\u06FF]")
 REQUIRED_MARKDOWN_DOCS: frozenset[str] = frozenset(
     {
         "AGENTS.md",
@@ -567,6 +578,24 @@ def test_colloquial_matching_decision_and_invariants_documented() -> None:
     assert not missing_doc_symbols, (
         f"Expected Sprint 1 matching symbols missing from SYSTEM_ARCHITECTURE.md: "
         f"{missing_doc_symbols}"
+    )
+
+
+def test_active_english_docs_contain_no_persian_prose() -> None:
+    """Check (17): active living Markdown docs stay 100% English (0 Persian characters)."""
+    current_module = sys.modules[__name__]
+    violations: list[str] = []
+    for attr_name in ACTIVE_ENGLISH_DOC_ATTRS:
+        doc_path = getattr(current_module, attr_name)
+        assert isinstance(doc_path, Path) and doc_path.is_file(), (
+            f"Missing required doc for {attr_name}: {doc_path}"
+        )
+        text = doc_path.read_text(encoding="utf-8")
+        if _PERSIAN_CHAR_RE.search(text):
+            violations.append(doc_path.name)
+
+    assert not violations, (
+        f"Unexpected Persian character(s) found in active English docs: {violations}"
     )
 
 
@@ -1397,7 +1426,8 @@ def test_mutation_proof_decision_10_and_matching_symbol_drift_fails(
     valid_decisions = "## Decision 10: Local Matching\n- Decision 08 (Rejected)\n"
     valid_arch = (
         "docs/executive_reports/ LocalClinicalBridgeMatcher "
-        "infer_medication_specialty_clues blend_retrieval_scores apply_mmr_rerank\n"
+        "infer_medication_specialty_clues blend_retrieval_scores apply_mmr_rerank "
+        "evaluate_confidence_gate\n"
     )
     fake_decisions.write_text(valid_decisions, encoding="utf-8")
     fake_arch.write_text(valid_arch, encoding="utf-8")
@@ -1416,3 +1446,22 @@ def test_mutation_proof_decision_10_and_matching_symbol_drift_fails(
     fake_arch.write_text(valid_arch.replace("apply_mmr_rerank", ""), encoding="utf-8")
     with pytest.raises(AssertionError, match="apply_mmr_rerank"):
         test_colloquial_matching_decision_and_invariants_documented()
+
+
+def test_mutation_proof_active_english_docs_reject_persian_chars(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (p): introducing Persian text into an active English doc fails check (17)."""
+    current_module = sys.modules[__name__]
+    created: dict[str, Path] = {}
+    for attr_name in ACTIVE_ENGLISH_DOC_ATTRS:
+        p = tmp_path / f"{attr_name.lower()}.md"
+        p.write_text("# Clean English Doc\n", encoding="utf-8")
+        monkeypatch.setattr(current_module, attr_name, p)
+        created[attr_name] = p
+
+    test_active_english_docs_contain_no_persian_prose()
+
+    created["SYSTEM_ARCH_PATH"].write_text("# Doc with \u0648\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="system_arch_path.md"):
+        test_active_english_docs_contain_no_persian_prose()
