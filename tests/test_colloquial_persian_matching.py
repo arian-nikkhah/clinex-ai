@@ -203,10 +203,16 @@ class TestIranianMedicationAliasesAndClues(unittest.TestCase):
         self.assertGreater(adhd["psychiatry"], adhd["neurology"])
         self.assertGreaterEqual(adhd["neurology"], 0.50)
 
-        # N06DA dementia -> neurology primary + psychiatry secondary
+        # N06DA / N06DX dementia -> strong neurology primary + softer psychiatry secondary
         dementia = infer_medication_specialty_clues(self.med_engine.scan("قرص دونپزیل می‌خورم"))
-        self.assertGreater(dementia["neurology"], dementia["psychiatry"])
-        self.assertGreaterEqual(dementia["psychiatry"], 0.55)
+        self.assertGreaterEqual(dementia["neurology"], 0.90)
+        self.assertLessEqual(dementia["psychiatry"], 0.45)
+        self.assertGreaterEqual(dementia["neurology"] - dementia["psychiatry"], 0.50)
+
+        memantine = infer_medication_specialty_clues(self.med_engine.scan("قرص ممانتین می‌خورم"))
+        self.assertGreaterEqual(memantine["neurology"], 0.90)
+        self.assertLessEqual(memantine["psychiatry"], 0.45)
+        self.assertGreaterEqual(memantine["neurology"] - memantine["psychiatry"], 0.50)
 
         # C07AA05 propranolol -> mild balanced psychiatry + neurology
         prop = infer_medication_specialty_clues(self.med_engine.scan("قرص پرانول می‌خورم"))
@@ -277,6 +283,21 @@ class TestLocalClinicalBridgeMatcherAndSync(unittest.TestCase):
             self.assertEqual(res.top_score, 0.0)
             self.assertIsNone(res.specialty_margin)
             self.assertEqual(res.specialty_prior_scores, {})
+
+    def test_duration_tokens_do_not_trigger_false_adhd_match_on_seizure(self) -> None:
+        for query in (
+            "بیش از ۵ دقیقه تشنج",
+            "تشنج بیشتر از 5 دقیقه",
+            "پنج دقیقه است که تشنج کرده و هنوز ادامه داره",
+        ):
+            res = self.matcher.match(query)
+            ids = [card.bridge_id for card in res.matched_cards]
+            self.assertEqual(ids, ["icd11_8A60_epilepsy_seizure"], f"Unexpected ids for {query!r}")
+            self.assertNotIn("icd11_6A05_adhd_dopamine", ids)
+
+        # Genuine focus complaint with duration still matches ADHD
+        adhd_res = self.matcher.match("5 دقیقه بیشتر نمیتونم تمرکز کنم")
+        self.assertEqual(adhd_res.matched_cards[0].bridge_id, "icd11_6A05_adhd_dopamine")
 
     def test_dynamic_specialty_slug_aggregation(self) -> None:
         custom_card = ClinicalBridgeCard(

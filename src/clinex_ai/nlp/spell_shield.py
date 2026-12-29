@@ -364,14 +364,14 @@ class GeneralSpellShield:
                     corrections[word] = best_word
                 return best_word
 
-            # Skip fuzzy rewrite on words with internal ZWNJ verbs (e.g., می\u200cآورم)
+            # Skip fuzzy rewrite on mi-/nemi- ZWNJ-prefixed verbs
             if word.startswith(("می\u200c", "نمی\u200c")):
                 return word
 
             # Stage 3: Conditional Correction Gate (weighted distance <= 1.0 + clear margin)
             ranked: list[tuple[float, str]] = []
             for cand in self._candidate_words(len(word)):
-                # Prevent common unrelated 4-char words from rewriting into 'دارم'/'ندارم'
+                # Prevent unrelated 4-char words from rewriting into common possession verbs
                 if cand in {"دارم", "ندارم"} and word not in {"درام", "ندرام", "دارن"}:
                     continue
                 dist = weighted_persian_edit_distance(word, cand)

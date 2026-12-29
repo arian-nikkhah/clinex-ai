@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,8 +24,9 @@ from clinex_ai.schemas.clinical import ClinicalBridgeCard
 from clinex_ai.schemas.common import clean_text
 
 _DEFAULT_BRIDGES_PATH = resolve_data_dir() / "clinical_bridges.json"
+_PURE_DIGITS_RE = re.compile(r"^[\d\u06F0-\u06F9\u0660-\u0669]+$")
 
-# High-frequency filler/modifier words ignored during local bridge scoring (phonetically folded)
+# High-frequency filler, time/duration, and modifier words ignored in bridge scoring (folded)
 _BRIDGE_EXTRA_STOPWORDS: frozenset[str] = frozenset(
     fold_persian_phonetic(word).replace(" ", "")
     for word in (
@@ -37,6 +39,32 @@ _BRIDGE_EXTRA_STOPWORDS: frozenset[str] = frozenset(
         "ناگهانی",
         "کم",
         "کمی",
+        "بیش",
+        "بیشتر",
+        "کمتر",
+        "روی",
+        "دقیقه",
+        "ثانیه",
+        "ساعت",
+        "روز",
+        "هفته",
+        "ماه",
+        "سال",
+        "مدت",
+        "پنج",
+        "چهار",
+        "شش",
+        "هفت",
+        "هشت",
+        "ده",
+        "دو",
+        "سه",
+        "هنوز",
+        "ادامه",
+        "کرده",
+        "داده",
+        "بوده",
+        "داشته",
         "همش",
         "همیشه",
         "اصلا",
@@ -174,6 +202,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "با نور و سر و صدا سردردم بدتر میشه",
             "سردرد بالای چشم و پیشانی",
             "میگرن عصبی",
+            "نصف سرم تیر میکشه",
+            "سردرد پشت چشم",
         ],
         "neurobiology_mechanisms": [
             "trigeminovascular pathway",
@@ -203,6 +233,7 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "بدنم یهو میلرزه و از حال میرم",
             "سابقه تشنج و مصرف داروی صرع",
             "غش کردن و کف کردن دهان",
+            "بیهوش میشم و دهنم قفل میشه",
         ],
         "neurobiology_mechanisms": [
             "cortical hyperexcitability",
@@ -232,6 +263,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "یک چشمم تار شده",
             "راه رفتنم ناپایداره و تلو تلو میخورم",
             "بی‌حسی و سوزن سوزن شدن پاها",
+            "پاهام بیحسه و قدرت راه رفتن ندارم",
+            "دید چشمم تار و مه‌آلود شده",
         ],
         "neurobiology_mechanisms": [
             "autoimmune CNS demyelination",
@@ -260,6 +293,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "نوشتنم ریز شده و حرکاتم کند شده",
             "بدنم سفت و خشک شده",
             "پرش غیرارادی چشم و صورت",
+            "دستم موقع نگه داشتن استکان میلرزه",
+            "راه رفتنم آهسته و سنگین شده",
         ],
         "neurobiology_mechanisms": [
             "nigrostriatal dopaminergic degeneration",
@@ -313,6 +348,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "دستام جون نداره و وسایل از دستم میفته",
             "ضعف پا و بالا رفتن سخت از پله",
             "گرفتگی و پرش عضلات",
+            "انگشتای پام خواب میره و میسوزه",
+            "زانوهام خالی میکنه و ضعف دارم",
         ],
         "neurobiology_mechanisms": [
             "motor neuron degeneration",
@@ -339,6 +376,7 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "وقتی از جا بلند میشم چشمام سیاهی میره",
             "انگار زمین زیر پام تکون میخوره",
             "گیجی و سبکی سر",
+            "حالت تهوع و سرگیجه چرخشی دارم",
         ],
         "neurobiology_mechanisms": [
             "vestibular pathway dysfunction",
@@ -366,6 +404,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "تا صبح بیدارم و خوابم نمیبره",
             "خوابم سبکه و همش بیدار میشم",
             "روزا همش خواب‌آلودم و کسل",
+            "خوابم قطع و وصل میشه",
+            "تو رختخواب بیدار میمونم",
         ],
         "neurobiology_mechanisms": [
             "hyperarousal HPA axis",
@@ -395,6 +435,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "از هیچچی لذت نمیبرم و همش غمگینم",
             "بی‌حالی و خستگی روحی شدید",
             "احساس بی‌ارزشی و گوشه‌گیری",
+            "دل و دماغ هیچ کاری رو ندارم",
+            "حس و حال ندارم و همش میخوام تنها باشم",
         ],
         "neurobiology_mechanisms": [
             "serotonergic and noradrenergic dysregulation",
@@ -425,6 +467,7 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "خلقم مدام بالا و پایین میشه",
             "چند شب نمیخوابم ولی خسته نمیشم",
             "فاز شیدایی و افسردگی",
+            "یه روز پرانرژی، یه روز کاملا بی‌حال و افسرده",
         ],
         "neurobiology_mechanisms": [
             "catecholamine mood cycling",
@@ -452,6 +495,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "استرس و دلشوره همش همراه منه",
             "ترس از جمع و اضطراب اجتماعی",
             "فشار عصبی و بی‌قراری بدنی",
+            "نفس تنگی میگیرم و دلشوره دارم",
+            "اضطراب اجتماعی و ترس از قضاوت",
         ],
         "neurobiology_mechanisms": [
             "amygdala hyperreactivity",
@@ -478,6 +523,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "چند بار در و گاز رو چک میکنم",
             "وسواس شستن و تمیزی شدید",
             "شک و تردید مدام تو کارهای روزانه",
+            "دستام از شستن زیاد زخم شده",
+            "فکرای تکراری ولم نمیکنه",
         ],
         "neurobiology_mechanisms": [
             "cortico-striato-thalamo-cortical (CSTC) loop",
@@ -503,6 +550,7 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "با کوچکترین صدا از جا میپرم",
             "بعد از اون اتفاق دیگه مثل قبل نشدم",
             "فلاش‌بک و اضطراب بعد از سوگ",
+            "با یادآوری اون اتفاق تنم میلرزه",
         ],
         "neurobiology_mechanisms": [
             "amygdala-hippocampal fear conditioning",
@@ -528,6 +576,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "دچار توهم دیداری یا شنیداری شدم",
             "حس میکنم بقیه علیه من نقشه میکشن",
             "قطع ارتباط با واقعیت",
+            "احساس میکنم بقیه میخوان بهم آسیب بزنن",
+            "صداهای عجیب تو گوشم میپیچه",
         ],
         "neurobiology_mechanisms": [
             "mesolimbic dopaminergic hyperactivity",
@@ -555,6 +605,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "پسرم تو خوندن و نوشتن مشکل داره",
             "دخترم با بقیه بچه‌ها بازی نمیکنه",
             "رفتار پرخاشگرانه و لجبازی تو مدرسه",
+            "معلم میگه بچم سر کلاس آروم نمیشینه",
+            "کودکم با تاخیر شروع به حرف زدن کرده",
         ],
         "neurobiology_mechanisms": [
             "neurodevelopmental synaptic pruning",
@@ -580,6 +632,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "اسم آدم‌ها و آدرس رو یادم میره",
             "حواس‌پرتی و افت حافظه کوتاه‌مدت",
             "گیج شدن تو خونه و اشتباه گرفتن زمان",
+            "همین الان چی گفتم یادم میره",
+            "وسایل خونه رو جا میذاره و یادش میره",
         ],
         "neurobiology_mechanisms": [
             "cholinergic deficit",
@@ -607,6 +661,8 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "همش با همسرم بحث و اختلاف داریم",
             "نمیتونم عصبانیتم رو کنترل کنم",
             "میخوام برای خودشناسی و حال بهتر مشاوره برم",
+            "تعارض و دعوا تو زندگی مشترک",
+            "نیاز به صحبت با مشاور و کنترل استرس",
         ],
         "neurobiology_mechanisms": ["chronic stress adaptation"],
         "specialty_routing_weights": {"psychology": 0.98, "psychiatry": 0.45, "neurology": 0.05},
@@ -675,14 +731,18 @@ class _IndexedBridgeCard:
 
 
 def _bridge_tokens(norm_text: str) -> list[str]:
-    """Tokenize preserving ZWNJ clinical compounds (e.g., بی‌خوابی) while folding homophones."""
+    """Tokenize preserving ZWNJ clinical compounds while folding Persian homophones."""
     tokens: list[str] = []
     for raw_tok in tokenize_clinical_text(norm_text, drop_stopwords=True):
         # Skip inflected mi-/nemi- verbs early before folding
         if raw_tok.startswith(("می\u200c", "نمی\u200c")):
             continue
         folded_tok = fold_persian_phonetic(raw_tok).replace(" ", "")
-        if len(folded_tok) <= 1 or folded_tok in _BRIDGE_EXTRA_STOPWORDS:
+        if (
+            len(folded_tok) <= 1
+            or _PURE_DIGITS_RE.match(folded_tok)
+            or folded_tok in _BRIDGE_EXTRA_STOPWORDS
+        ):
             continue
         tokens.append(folded_tok)
     return tokens

@@ -873,8 +873,8 @@ def _atc_to_specialty_weights(atc_code: str) -> dict[str, float]:
         return {}
     if atc.startswith("N06BA"):
         return {"psychiatry": 0.88, "neurology": 0.55}
-    if atc.startswith("N06DA") or atc.startswith("N06DX01"):
-        return {"neurology": 0.90, "psychiatry": 0.65}
+    if atc.startswith(("N06DA", "N06DX")):
+        return {"neurology": 0.95, "psychiatry": 0.40}
     if atc.startswith("N06AX21"):
         return {"psychiatry": 0.82, "neurology": 0.58}
     if atc.startswith("N06AA09"):

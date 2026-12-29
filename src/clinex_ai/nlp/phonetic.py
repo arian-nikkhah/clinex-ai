@@ -293,7 +293,7 @@ _CONFUSABLE_PAIRS: frozenset[frozenset[str]] = frozenset(
 
 
 def collapse_repeated_chars(text: str) -> str:
-    """Collapse accidental character elongation (e.g., `شدیید` -> `شدید`)."""
+    """Collapse accidental repeated-character elongation in Persian tokens."""
     return _REPEAT_CHAR_RE.sub(r"\1", text)
 
 
@@ -409,7 +409,7 @@ def weighted_persian_edit_distance(raw_a: str, raw_b: str) -> float:
         diffs = [(ca, cb) for ca, cb in zip(a, b, strict=True) if ca != cb]
         if len(diffs) == 1 and frozenset(diffs[0]) in _CONFUSABLE_PAIRS:
             return 0.5
-    # Silent Persian 'و' omission (e.g., خواب -> خاب)
+    # Silent Persian 'waw' omission in informal spelling
     if ph_a.replace("و", "") == ph_b.replace("و", ""):
         return 0.45
     return dl_ph
