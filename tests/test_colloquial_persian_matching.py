@@ -44,6 +44,7 @@ class TestColloquialPersianNormalization(unittest.TestCase):
             ("حالم خوب نمیشه و میشع زود خسته بشه", ("نمی‌شود", "می‌شود", "بشود")),
             ("میخام بیام چون سردرد شدید و وسواس فکری دارع", ("می‌خواهم", "سردرد", "وسواس", "دارد")),
             ("دارو میخورم و میاد سراغم", ("می‌خورم", "می‌آید")),
+            ("افسوردگی شدید دارم", ("افسردگی", "شدید")),
         ]
         for raw, expected_tokens in cases:
             res = self.spell_shield.normalize_query(raw)
@@ -58,6 +59,13 @@ class TestColloquialPersianNormalization(unittest.TestCase):
         self.assertIn("کارم", res.corrected_text)
         self.assertIn("سردردم", res.corrected_text)
         self.assertNotIn("از دارم", res.corrected_text)
+
+        # Common word 'work/thing' must never be fuzzy-rewritten to 'blurry'
+        res_postpartum = self.spell_shield.normalize_query(
+            "بعد از زایمان از هیچ کاری لذت نمیبرم"
+        )
+        self.assertIn("کاری", res_postpartum.corrected_text)
+        self.assertNotIn("تاری", res_postpartum.corrected_text)
 
     def test_zero_drug_auto_mutation_and_latin_acronym_protection(self) -> None:
         for entry in _CORE_NEURO_PSYCH_SEED:
@@ -298,6 +306,33 @@ class TestLocalClinicalBridgeMatcherAndSync(unittest.TestCase):
         # Genuine focus complaint with duration still matches ADHD
         adhd_res = self.matcher.match("5 دقیقه بیشتر نمیتونم تمرکز کنم")
         self.assertEqual(adhd_res.matched_cards[0].bridge_id, "icd11_6A05_adhd_dopamine")
+
+    def test_sprint2_radiculopathy_postpartum_and_generic_pain_isolation(self) -> None:
+        # Radicular neck/arm/hand paresthesia -> neuropathy, NEVER major_depression_suicide
+        radic_res = self.matcher.match(
+            "درد گردنم میزنه به کتف و بازوی چپم و بعضی وقتا انگشتام خواب میره"
+        )
+        radic_ids = [card.bridge_id for card in radic_res.matched_cards]
+        self.assertIn("icd11_8C00_neuropathy_myopathy_als", radic_ids)
+        self.assertEqual(radic_ids[0], "icd11_8C00_neuropathy_myopathy_als")
+        self.assertNotIn("icd11_6A70_major_depression_suicide", radic_ids)
+
+        # Postpartum depression -> major_depression_suicide, NEVER ptsd_trauma
+        ppd_res = self.matcher.match(
+            "بعد از زایمان حالم گرفته شده، همش گریه میکنم و از هیچ کاری لذت نمیبرم"
+        )
+        ppd_ids = [card.bridge_id for card in ppd_res.matched_cards]
+        self.assertEqual(ppd_ids[0], "icd11_6A70_major_depression_suicide")
+        self.assertNotIn("icd11_6B40_ptsd_trauma", ppd_ids)
+
+        # Standalone generic 'pain' must NOT trigger depression or unrelated cards
+        for generic_q in ("درد دارم", "حالت شدید", "زیاد درد"):
+            gen_res = self.matcher.match(generic_q)
+            self.assertEqual(gen_res.matched_cards, (), f"Unexpected match for {generic_q!r}")
+
+        # Compound phrase 'emotional pain' still matches major_depression_suicide
+        emot_res = self.matcher.match("درد روحی شدید دارم")
+        self.assertEqual(emot_res.matched_cards[0].bridge_id, "icd11_6A70_major_depression_suicide")
 
     def test_dynamic_specialty_slug_aggregation(self) -> None:
         custom_card = ClinicalBridgeCard(

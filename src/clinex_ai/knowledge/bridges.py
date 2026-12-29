@@ -51,6 +51,13 @@ _BRIDGE_EXTRA_STOPWORDS: frozenset[str] = frozenset(
         "ماه",
         "سال",
         "مدت",
+        "درد",
+        "زیاد",
+        "حالت",
+        "قسمت",
+        "بعضی",
+        "وقتا",
+        "وقتی",
         "پنج",
         "چهار",
         "شش",
@@ -350,6 +357,10 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "گرفتگی و پرش عضلات",
             "انگشتای پام خواب میره و میسوزه",
             "زانوهام خالی میکنه و ضعف دارم",
+            "خواب رفتن دست و پا",
+            "خواب رفتن انگشتان",
+            "درد گردن و کتف و بازو",
+            "تیر کشیدن دست و پا",
         ],
         "neurobiology_mechanisms": [
             "motor neuron degeneration",
@@ -437,6 +448,9 @@ DEFAULT_CLINICAL_BRIDGES: tuple[dict[str, object], ...] = (
             "احساس بی‌ارزشی و گوشه‌گیری",
             "دل و دماغ هیچ کاری رو ندارم",
             "حس و حال ندارم و همش میخوام تنها باشم",
+            "افسردگی پس از زایمان",
+            "بعد از زایمان حالم گرفته",
+            "بی‌لذتی و بی‌حوصلگی",
         ],
         "neurobiology_mechanisms": [
             "serotonergic and noradrenergic dysregulation",
@@ -834,7 +848,7 @@ class LocalClinicalBridgeMatcher:
         *,
         max_cards: int = 3,
         max_expansion_terms: int = 12,
-        min_score: float = 0.18,
+        min_score: float = 0.26,
     ) -> BridgeMatchResult:
         """Match a normalized or colloquial Persian/English query against bridge cards.
 

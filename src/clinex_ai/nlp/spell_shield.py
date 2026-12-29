@@ -166,7 +166,11 @@ _COMMON_VALID_NON_CLINICAL: frozenset[str] = frozenset(
         "کارم",
         "کارت",
         "کارش",
+        "کاری",
         "بارم",
+        "باری",
+        "یاری",
+        "سالم",
         "یارم",
         "سرم",
         "دستم",
@@ -371,8 +375,10 @@ class GeneralSpellShield:
             # Stage 3: Conditional Correction Gate (weighted distance <= 1.0 + clear margin)
             ranked: list[tuple[float, str]] = []
             for cand in self._candidate_words(len(word)):
-                # Prevent unrelated 4-char words from rewriting into common possession verbs
+                # Prevent unrelated 4-char words from rewriting into possession verbs or 'blurry'
                 if cand in {"دارم", "ندارم"} and word not in {"درام", "ندرام", "دارن"}:
+                    continue
+                if cand == "تاری" and word not in {"تارئ", "طاری", "تاار"}:
                     continue
                 dist = weighted_persian_edit_distance(word, cand)
                 if dist <= 1.0:
