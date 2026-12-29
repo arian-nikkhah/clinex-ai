@@ -23,13 +23,36 @@ from clinex_ai.main import app
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = REPO_ROOT / "docs" / "LOCK_MANIFEST.json"
+AGENTS_PATH = REPO_ROOT / "AGENTS.md"
+README_PATH = REPO_ROOT / "README.md"
+GOVERNANCE_PATH = REPO_ROOT / "docs" / "GOVERNANCE.md"
+INDEX_PATH = REPO_ROOT / "docs" / "INDEX.md"
 ARCHITECTURE_BASELINE_PATH = REPO_ROOT / "docs" / "ARCHITECTURE_BASELINE.md"
-UPGRADE_PLAN_PATH = REPO_ROOT / "docs" / "ARCHITECTURE_UPGRADE_PLAN.md"
-DOCS_TO_CHECK_LINKS: tuple[Path, ...] = (
-    REPO_ROOT / "README.md",
-    REPO_ROOT / "docs" / "INDEX.md",
-    REPO_ROOT / "docs" / "ARCHITECTURE_BASELINE.md",
-    REPO_ROOT / "docs" / "ADR_LOG.md",
+ADR_LOG_PATH = REPO_ROOT / "docs" / "ADR_LOG.md"
+UPGRADE_PLAN_PATH = REPO_ROOT / "docs" / "archive" / "ARCHITECTURE_UPGRADE_PLAN.md"
+
+IGNORED_MARKDOWN_DOCS: frozenset[str] = frozenset({"docs/PERSONAL_GUIDE_FA.md"})
+REQUIRED_MARKDOWN_DOCS: frozenset[str] = frozenset(
+    {
+        "AGENTS.md",
+        "README.md",
+        "docs/INDEX.md",
+        "docs/GOVERNANCE.md",
+        "docs/ARCHITECTURE_BASELINE.md",
+        "docs/ADR_LOG.md",
+        "docs/PHASE_2_5_CONTRACT.md",
+        "docs/PHASE_A_CONTRACT.md",
+        "docs/archive/ARCHITECTURE_UPGRADE_PLAN.md",
+    }
+)
+DOCS_TO_CHECK_LINKS: tuple[Path, ...] | None = None
+
+# (module_attr_name, line_limit, inclusive)
+DOC_LINE_BUDGET_SPECS: tuple[tuple[str, int, bool], ...] = (
+    ("AGENTS_PATH", 80, True),
+    ("GOVERNANCE_PATH", 80, True),
+    ("INDEX_PATH", 120, False),
+    ("ARCHITECTURE_BASELINE_PATH", 180, False),
 )
 
 EXPECTED_SCHEMA_VERSION = "1.0"
@@ -97,6 +120,32 @@ def _discover_alembic_migrations(repo_root: Path) -> set[str]:
         for migration in versions_dir.glob("*.py")
         if migration.name != "__init__.py"
     }
+
+
+def _collect_markdown_docs_for_links(repo_root: Path) -> list[Path]:
+    if DOCS_TO_CHECK_LINKS is not None:
+        return list(DOCS_TO_CHECK_LINKS)
+
+    docs_dir = repo_root / "docs"
+    assert docs_dir.is_dir(), f"Missing docs directory: {docs_dir}"
+
+    collected: list[Path] = [repo_root / "AGENTS.md", repo_root / "README.md"]
+    for md_path in sorted(docs_dir.rglob("*.md")):
+        rel_posix = md_path.relative_to(repo_root).as_posix()
+        if rel_posix in IGNORED_MARKDOWN_DOCS:
+            continue
+        collected.append(md_path)
+
+    collected_rel = {
+        path.relative_to(repo_root).as_posix()
+        for path in collected
+        if path.is_file()
+    }
+    missing_required = sorted(REQUIRED_MARKDOWN_DOCS - collected_rel)
+    assert not missing_required, (
+        f"Missing required Markdown docs for link validation: {missing_required}"
+    )
+    return collected
 
 
 def _extract_relative_link_targets(markdown_text: str) -> list[str]:
@@ -333,26 +382,26 @@ def test_sql_tables_bidirectional_parity() -> None:
 
 
 def test_upgrade_plan_has_no_stale_frozen_header() -> None:
-    """Check (5): docs/ARCHITECTURE_UPGRADE_PLAN.md has no active 'Implementation Frozen' header."""
+    """Check (5): archived upgrade plan has no active 'Implementation Frozen' header."""
     assert UPGRADE_PLAN_PATH.is_file(), f"Missing {UPGRADE_PLAN_PATH}"
     header_lines = UPGRADE_PLAN_PATH.read_text(encoding="utf-8").splitlines()[:10]
     header_text = "\n".join(header_lines).lower()
 
     assert "implementation frozen" not in header_text, (
         "Stale active 'Implementation Frozen' status header found in "
-        "docs/ARCHITECTURE_UPGRADE_PLAN.md."
+        "docs/archive/ARCHITECTURE_UPGRADE_PLAN.md."
     )
     assert "superseded" in header_text, (
-        "Expected docs/ARCHITECTURE_UPGRADE_PLAN.md header to mark it as superseded."
+        "Expected docs/archive/ARCHITECTURE_UPGRADE_PLAN.md header to mark it as superseded."
     )
 
 
 def test_relative_markdown_links_resolve() -> None:
-    """Check (6): relative Markdown links in README & core docs resolve inside repo."""
+    """Check (6): relative links in AGENTS.md, README.md & tracked docs/** resolve in repo."""
     repo_root_resolved = REPO_ROOT.resolve()
     broken_links: list[str] = []
 
-    for doc_path in DOCS_TO_CHECK_LINKS:
+    for doc_path in _collect_markdown_docs_for_links(REPO_ROOT):
         assert doc_path.is_file(), f"Missing required doc: {doc_path}"
         content = doc_path.read_text(encoding="utf-8")
         doc_rel = doc_path.relative_to(REPO_ROOT).as_posix()
@@ -365,6 +414,43 @@ def test_relative_markdown_links_resolve() -> None:
 
     assert not broken_links, "Broken relative Markdown links detected:\n" + "\n".join(
         broken_links
+    )
+
+
+def test_doc_line_budgets() -> None:
+    """Check (7): AGENTS.md, GOVERNANCE.md, INDEX.md, and ARCHITECTURE_BASELINE.md fit budgets."""
+    current_module = sys.modules[__name__]
+    violations: list[str] = []
+
+    for attr_name, limit, inclusive in DOC_LINE_BUDGET_SPECS:
+        doc_path = getattr(current_module, attr_name)
+        assert isinstance(doc_path, Path) and doc_path.is_file(), (
+            f"Missing required doc for {attr_name}: {doc_path}"
+        )
+        line_count = len(doc_path.read_text(encoding="utf-8").splitlines())
+        within_budget = line_count <= limit if inclusive else line_count < limit
+        if not within_budget:
+            op = "<=" if inclusive else "<"
+            violations.append(f"{doc_path.name}: {line_count} lines (budget {op} {limit})")
+
+    assert not violations, "Documentation line-budget overflow detected:\n" + "\n".join(
+        violations
+    )
+
+
+def test_adr_log_records_rejected_pure_regex_path() -> None:
+    """Check (8): docs/ADR_LOG.md records ADR-007R with Rejected status for pure-regex triage."""
+    assert ADR_LOG_PATH.is_file(), f"Missing {ADR_LOG_PATH}"
+    adr_text = ADR_LOG_PATH.read_text(encoding="utf-8")
+
+    assert re.search(r"\bADR-007R\b", adr_text) is not None, (
+        "docs/ADR_LOG.md must record ADR-007R for the halted pure-regex triage path."
+    )
+    assert re.search(r"ADR-007R[^\n]*\bRejected\b", adr_text, re.IGNORECASE) is not None, (
+        "docs/ADR_LOG.md must explicitly mark ADR-007R with Rejected status."
+    )
+    assert re.search(r"ADR-007R[^\n]*pure[- ]regex", adr_text, re.IGNORECASE) is not None, (
+        "docs/ADR_LOG.md must document that ADR-007R covers the pure-regex triage path."
     )
 
 
@@ -747,3 +833,116 @@ def test_mutation_proof_sql_table_drift_fails(
     temp_baseline.write_text("\n".join(ghost_table_lines) + "\n", encoding="utf-8")
     with pytest.raises(AssertionError, match="Ghost documented SQL tables"):
         test_sql_tables_bidirectional_parity()
+
+
+def _write_n_lines(path: Path, count: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(f"line {i}" for i in range(1, count + 1)) + "\n", encoding="utf-8")
+
+
+def test_mutation_proof_doc_line_budgets_and_agents_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (g): AGENTS.md > 80 and doc line-budget overflows fail; boundary passes."""
+    current_module = sys.modules[__name__]
+    agents_file = tmp_path / "AGENTS.md"
+    gov_file = tmp_path / "docs" / "GOVERNANCE.md"
+    index_file = tmp_path / "docs" / "INDEX.md"
+    baseline_file = tmp_path / "docs" / "ARCHITECTURE_BASELINE.md"
+
+    monkeypatch.setattr(current_module, "AGENTS_PATH", agents_file)
+    monkeypatch.setattr(current_module, "GOVERNANCE_PATH", gov_file)
+    monkeypatch.setattr(current_module, "INDEX_PATH", index_file)
+    monkeypatch.setattr(current_module, "ARCHITECTURE_BASELINE_PATH", baseline_file)
+
+    # Exact upper-bound positive control passes
+    _write_n_lines(agents_file, 80)
+    _write_n_lines(gov_file, 80)
+    _write_n_lines(index_file, 119)
+    _write_n_lines(baseline_file, 179)
+    test_doc_line_budgets()
+
+    # Overflow on each budgeted doc must fail
+    for target_file, bad_count, good_count in (
+        (agents_file, 81, 80),
+        (gov_file, 81, 80),
+        (index_file, 120, 119),
+        (baseline_file, 180, 179),
+    ):
+        _write_n_lines(target_file, bad_count)
+        with pytest.raises(AssertionError, match=re.escape(target_file.name)):
+            test_doc_line_budgets()
+        _write_n_lines(target_file, good_count)
+
+
+def test_mutation_proof_agents_and_governance_links_and_ci_ignore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (h): broken/escaping links in AGENTS & GOVERNANCE fail; CI ignore safe."""
+    current_module = sys.modules[__name__]
+    monkeypatch.setattr(current_module, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(current_module, "DOCS_TO_CHECK_LINKS", None)
+
+    for rel_path in REQUIRED_MARKDOWN_DOCS:
+        doc = tmp_path / rel_path
+        doc.parent.mkdir(parents=True, exist_ok=True)
+        doc.write_text("# Clean Doc\n", encoding="utf-8")
+
+    # Positive control: gitignored docs/PERSONAL_GUIDE_FA.md absent (CI scenario) still passes
+    test_relative_markdown_links_resolve()
+
+    # Broken link in AGENTS.md fails
+    agents = tmp_path / "AGENTS.md"
+    agents.write_text("See [Missing](docs/does_not_exist.md).\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="AGENTS.md -> docs/does_not_exist.md"):
+        test_relative_markdown_links_resolve()
+
+    # Escaping link in AGENTS.md fails
+    agents.write_text("See [Escape](../outside.md).\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="escapes repo root"):
+        test_relative_markdown_links_resolve()
+    agents.write_text("# Clean Doc\n", encoding="utf-8")
+
+    # Broken and escaping links in docs/GOVERNANCE.md fail
+    gov = tmp_path / "docs" / "GOVERNANCE.md"
+    gov.write_text("See [Missing](missing_target.md).\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="docs/GOVERNANCE.md -> missing_target.md"):
+        test_relative_markdown_links_resolve()
+
+    gov.write_text("See [Escape](../../outside.md).\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="escapes repo root"):
+        test_relative_markdown_links_resolve()
+
+
+def test_mutation_proof_adr_rejected_traceability_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation proof (i): removing ADR-007R or Rejected status from ADR_LOG.md fails."""
+    fake_adr = tmp_path / "ADR_LOG.md"
+    monkeypatch.setattr(sys.modules[__name__], "ADR_LOG_PATH", fake_adr)
+
+    # Positive control passes
+    fake_adr.write_text(
+        "| `ADR-007R` | Pure-Regex Triage Expansion | **Rejected** | "
+        "[PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md) |\n",
+        encoding="utf-8",
+    )
+    test_adr_log_records_rejected_pure_regex_path()
+
+    # Case 1: remove ADR-007R completely
+    fake_adr.write_text(
+        "| `ADR-002R` | Neo4j | **Rejected** | "
+        "[ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md) |\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match="ADR-007R"):
+        test_adr_log_records_rejected_pure_regex_path()
+
+    # Case 2: ADR-007R present but status changed away from Rejected
+    fake_adr.write_text(
+        "| `ADR-007R` | Pure-Regex Triage Expansion | Accepted | "
+        "[PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md) |\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match="Rejected"):
+        test_adr_log_records_rejected_pure_regex_path()

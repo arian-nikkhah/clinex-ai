@@ -60,13 +60,13 @@
     {
       "path": "docs/ARCHITECTURE_BASELINE.md",
       "lock_level": "CONTRACT_LOCK",
-      "sha256": "2e959bf158d3d18cf649cfeccafd110067e0d4d9b258d822ab26450497b5257d",
+      "sha256": "983b490b260d26eaa3d74cfd4817553a571707783f2c8dade6dc39c7524841af",
       "reason": "Verified living architecture baseline for commit 26c6095."
     },
     {
       "path": "docs/ADR_LOG.md",
       "lock_level": "CONTRACT_LOCK",
-      "sha256": "dd4923124bb7fd2414429d9b3c52a691f7901893a15b8f65e21550eaf9f232ca",
+      "sha256": "030693628b56b2e1ef6b89cc6ff00a31b6e6d78896ca54c8b557f179a7d3060b",
       "reason": "Architectural Decision Records log (ADR-001 through ADR-007)."
     }
   ]

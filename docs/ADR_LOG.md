@@ -1,7 +1,8 @@
 # Clinex AI — Architectural Decision Records (ADR Log)
 
-> **Baseline Commit:** `26c6095` (`docs/root-baseline-lock`) | **Lock:** `CONTRACT_LOCK` ([LOCK_MANIFEST.json](LOCK_MANIFEST.json))  
-> **Navigation:** [INDEX.md](INDEX.md) | [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md) | [PHASE_2_5_CONTRACT.md](PHASE_2_5_CONTRACT.md) | [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md)
+> **Owner:** Governance & Clean-Room Auditor | **Last Verified:** 2026-12-29  
+> **Baseline Branch / Commit:** `feat/p0-phase-a` (`3efbfed`+) | **Lock:** `CONTRACT_LOCK` ([LOCK_MANIFEST.json](LOCK_MANIFEST.json))  
+> **Navigation:** [INDEX.md](INDEX.md) | [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md) | [PHASE_2_5_CONTRACT.md](PHASE_2_5_CONTRACT.md) | [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md) | [GOVERNANCE.md](GOVERNANCE.md)
 
 ---
 
@@ -11,11 +12,16 @@
 | :---: | :--- | :---: | :--- |
 | `ADR-001` | Research Sandbox & Provenance Tagging | Accepted | [PHASE_2_5_CONTRACT.md](PHASE_2_5_CONTRACT.md) |
 | `ADR-002` | Graph-Ready Lite-KG & 5 Scalability Contracts | Accepted | [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md) |
+| `ADR-002R` | Dedicated Neo4j / Full GraphRAG Cluster in MVP | **Rejected** | [archive/ARCHITECTURE_UPGRADE_PLAN.md](archive/ARCHITECTURE_UPGRADE_PLAN.md) |
 | `ADR-003` | 4-Role Cross-Family Model Split & Adapter Pattern | Accepted | [PHASE_2_5_CONTRACT.md](PHASE_2_5_CONTRACT.md) |
 | `ADR-004` | Mandatory Qdrant Aliases & 4-Leg Hybrid Retrieval | Accepted | [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md) |
+| `ADR-004R` | Raw Textbook Chunking, `MCINext/Hakim`, `SPLADE++`, `Dorna2` & `Late Chunking` | **Rejected** | [archive/ARCHITECTURE_UPGRADE_PLAN.md](archive/ARCHITECTURE_UPGRADE_PLAN.md) |
 | `ADR-005` | Monotonic Level 2/3 Online Priority Flip Formula | Accepted | [PHASE_2_5_CONTRACT.md](PHASE_2_5_CONTRACT.md) |
 | `ADR-006` | Exact Versioned SHA-256 Redis Hash Cache vs. Semantic Cache | Accepted | [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md) |
+| `ADR-006R` | Speculative Semantic Caching for Clinical Search / Triage | **Rejected** | [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md) |
 | `ADR-007` | `P0-A01..A03` V2 3-Layer Hybrid Safety Guardrails & Regex Baseline Freeze | Accepted | [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md) |
+| `ADR-007R` | Pure-Regex Triage Expansion (`P0-A01..A03` Option 2) | **Rejected** | [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md) |
+| `ADR-008R` | Unweighted `max(base, expanded)` Retrieval Score Blending | **Rejected** | [ARCHITECTURE_BASELINE.md](ARCHITECTURE_BASELINE.md) |
 
 ---
 
@@ -24,7 +30,7 @@
 - **Context:** Bridging colloquial Persian complaints to specialist profiles requires authoritative clinical ontologies, textbooks, Persian medical corpora, and Iranian drug registries while keeping future commercial licensing auditable and avoiding vector topic dilution.
 - **Decision:** Retain authoritative references in a gitignored offline vault (`data/raw_sources/`) strictly for offline synthesis. Enforce `source_provenance`, `license_tag`, and `review_status = "pending_clinical_review"` on every extracted bridge card, node, edge, and enrichment record. Prohibit raw textbook chunking into Qdrant.
 - **Consequences:** Deterministic future license filtering; `0` raw textbook paragraphs in Qdrant; `18` curated bridge cards (`75` nodes, `110` edges) and `5,975` medication lexicon entries cleanly tracked.
-- **References:** [ARCHITECTURE_UPGRADE_PLAN.md](ARCHITECTURE_UPGRADE_PLAN.md), [PHASE_2_5_CONTRACT.md](PHASE_2_5_CONTRACT.md).
+- **References:** [archive/ARCHITECTURE_UPGRADE_PLAN.md](archive/ARCHITECTURE_UPGRADE_PLAN.md), [PHASE_2_5_CONTRACT.md](PHASE_2_5_CONTRACT.md).
 
 ---
 
@@ -67,7 +73,7 @@
 ## ADR-006: Exact Versioned SHA-256 Redis Hash Cache vs. Semantic Cache
 
 - **Context:** Uncached cloud embeddings and LLM signal extraction add multi-second latency, but speculative semantic caching risks clinical safety collisions (e.g., conflating negated vs. affirmed red flags or distinct symptoms with high cosine similarity).
-- **Decision:** Implement an exact versioned SHA-256 Redis hash cache ([redis_cache.py](../src/clinex_ai/cache/redis_cache.py)) keyed as `clinex:{namespace}:v1:{sha256}` over compact sorted JSON `{"ns", "q", "model", "alias", "enr"}` (`emb` TTL `86400s`, `llm` TTL `3600s`, `0.25s` timeout, `30.0s` circuit breaker, Fail-Open). Reject semantic caching and strictly forbid caching live SQL fields (`is_online`, `is_available`, `rating`, `review_count`) or final ranked doctor lists.
+- **Decision:** Implement an exact versioned SHA-256 Redis hash cache ([redis_cache.py](../src/clinex_ai/cache/redis_cache.py)) keyed as `clinex:{namespace}:v1:{sha256}` over compact sorted JSON `{"ns", "q", "model", "alias", "enr"}` (`emb` TTL `86400s`, `llm` TTL `3600s`, `0.25s` timeout, `30.0s` circuit breaker, Fail-Open). Never cache live SQL fields (`is_online`, `is_available`, `rating`, `review_count`) or final ranked doctor lists.
 - **Consequences:** `7.7x` verified latency speedup (`3438.7 ms -> 446.7 ms`); automatic cache invalidation on model, enrichment version, or Qdrant alias swap; zero stale availability leaks; zero search downtime if Redis is unavailable.
 - **References:** [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md), [redis_cache.py](../src/clinex_ai/cache/redis_cache.py).
 
@@ -75,7 +81,17 @@
 
 ## ADR-007: `P0-A01..A03` V2 3-Layer Hybrid Safety Guardrails & Regex Baseline Freeze
 
-- **Context:** While clause-boundary Persian negation passed `54/54` external-judge cases (`b76816a`), two independent blind adversarial sets proved a hard lexical ceiling for pure regex on unconstrained colloquial Persian, metaphors, and multi-turn replies: Blind Set B (`7/15`, `3` missed L3) and Blind Set C (`5/15`, `5` missed L3).
-- **Decision:** Freeze [negation.py](../src/clinex_ai/nlp/negation.py) and [signal_extractor.py](../src/clinex_ai/triage/signal_extractor.py) at the NEON-approved `54/54` baseline (plus `P3-A16` clinical noun whitelist) under `HARD_LOCK` in [LOCK_MANIFEST.json](LOCK_MANIFEST.json). Reject further pure-regex expansion and schedule `P0-A01..A03` V2 as an independent 3-layer hybrid task: (1) `<1ms` Layer-1 safety floor + word-order-independent high-recall risk-root trigger, (2) selective Layer-2 `LLMClinicalSignals` semantic judge for ~`10–15%` flagged inputs, and (3) deterministic Layer-3 `rules_engine.py` policy with a non-blocking precautionary `115` Fail-Safe banner if the LLM API fails while a risk root is active.
-- **Consequences:** Protects the verified Phase A baseline from hidden regex overfitting while defining a clear, auditable architecture targeting `0` missed Level 3 emergencies on fresh blind sets.
+- **Context:** While clause-boundary Persian negation passed `54/54` external-judge cases (`b76816a`), two independent blind adversarial sets proved a hard lexical ceiling for pure regex on unconstrained colloquial Persian, metaphors, and multi-turn replies (`ADR-007R`).
+- **Decision:** Freeze [negation.py](../src/clinex_ai/nlp/negation.py) and [signal_extractor.py](../src/clinex_ai/triage/signal_extractor.py) at the NEON-approved `54/54` baseline (plus `P3-A16` clinical noun whitelist) under `HARD_LOCK` in [LOCK_MANIFEST.json](LOCK_MANIFEST.json), unlockable only via a time-boxed Waiver ([GOVERNANCE.md](GOVERNANCE.md)). Schedule `P0-A01..A03` V2 as an independent 3-layer hybrid task: (1) `<1ms` Layer-1 safety floor + word-order-independent high-recall risk-root trigger, (2) selective Layer-2 `LLMClinicalSignals` semantic judge for ~`10–15%` flagged inputs, and (3) deterministic Layer-3 `rules_engine.py` policy with a non-blocking precautionary `115` Fail-Safe banner if the LLM API fails while a risk root is active.
+- **Consequences:** Protects the verified Phase A baseline from hidden regex overfitting while defining an auditable architecture targeting `0` missed Level 3 emergencies on fresh blind sets.
 - **References:** [PHASE_A_CONTRACT.md](PHASE_A_CONTRACT.md), [persian_negation_triage_cases.json](../tests/fixtures/persian_negation_triage_cases.json).
+
+---
+
+## Rejected Decisions & Anti-Regression Log
+
+- **`ADR-007R` — Pure-Regex Triage Expansion (`Status: Rejected`):** Halted under the 2-Strike Rule after two unguided blind sets hit a lexical ceiling: **Blind Set B** `7/15` (`3` missed L3) and **Blind Set C** `5/15` (`5` missed L3). Superseded by `ADR-007` 3-layer hybrid guardrails.
+- **`ADR-002R` — Neo4j / Full GraphRAG Cluster in MVP (`Status: Rejected`):** Introduces ~`2.3x` query latency and cluster overhead for `291` doctors; replaced by SQL Lite-KG (`clinical_nodes`/`clinical_edges`).
+- **`ADR-004R` — Raw Textbook Chunking & Excluded Models (`Status: Rejected`):** Raw textbook chunking causes vector topic dilution; `MCINext/Hakim` (closed weights/discontinued API), `SPLADE++` (English-biased fixed vocab), `Dorna2` (`34.87%` accuracy on `PersianMedQA`), and `Late Chunking` on raw noisy bios (70% admin noise) are explicitly excluded.
+- **`ADR-006R` — Speculative Semantic Caching (`Status: Rejected`):** Risks merging affirmed vs. negated clinical red flags with high embedding similarity; replaced by `ADR-006` exact versioned SHA-256 hash cache.
+- **`ADR-008R` — Unweighted `max(base, expanded)` Score Blending (`Status: Rejected`):** Lets noisy query-expansion matches override exact base symptom hits; Phase 3 calibration uses `0.7 * base + 0.3 * expanded` blending.
